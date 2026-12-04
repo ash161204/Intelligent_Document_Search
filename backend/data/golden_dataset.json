@@ -1,0 +1,17 @@
+{
+  "test_cases": [
+    {"query": "vacation leave", "relevant": ["Employee Leave Policy"]},
+    {"query": "password", "relevant": ["Password and Access Management Policy"]},
+    {"query": "database", "relevant": ["Database Design Guidelines", "PostgreSQL Backup and Restore Runbook", "Data Retention and Deletion Policy"]},
+    {"query": "Where can I find information about database design?", "relevant": ["Database Design Guidelines"]},
+    {"query": "security incident", "relevant": ["Incident Response Playbook"]},
+    {"query": "planning", "relevant": ["Quarterly Budget Planning Process", "Product Roadmap Planning Guide"]},
+    {"query": "how do I get reimbursed for travel?", "relevant": ["Travel and Expense Reimbursement Policy"]},
+    {"query": "remote access vpn", "relevant": ["Remote Work Guidelines", "Password and Access Management Policy"]},
+    {"query": "how do I take time off", "relevant": ["Employee Leave Policy"]},
+    {"query": "paying supplier bills", "relevant": ["Vendor Invoice Payment Procedure"]},
+    {"query": "api deprecation", "relevant": ["API Versioning Standards"]},
+    {"query": "quantum physics", "relevant": []},
+    {"query": "football world cup schedule", "relevant": []}
+  ]
+}
