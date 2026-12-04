@@ -37,15 +37,18 @@ function Highlight({ text, terms }) {
 }
 
 function AnswerText({ text, onCite }) {
-  return text.split(/(\[\d+\])/g).map((part, i) => {
-    const m = part.match(/^\[(\d+)\]$/);
-    return m ? (
-      <button key={i} type="button" className="cite" onClick={() => onCite(Number(m[1]) - 1)}>
-        {part}
-      </button>
-    ) : (
-      part
-    );
+  // Renders [n] as clickable citations and **bold** as <strong>; everything else stays plain text.
+  return text.split(/(\[\d+\]|\*\*[^*]+\*\*)/g).map((part, i) => {
+    const cite = part.match(/^\[(\d+)\]$/);
+    if (cite) {
+      return (
+        <button key={i} type="button" className="cite" onClick={() => onCite(Number(cite[1]) - 1)}>
+          {part}
+        </button>
+      );
+    }
+    if (/^\*\*[^*]+\*\*$/.test(part)) return <strong key={i}>{part.slice(2, -2)}</strong>;
+    return part;
   });
 }
 
@@ -160,7 +163,8 @@ export default function App() {
     try {
       const result =
         m === "smart"
-          ? await api.ask({ query: q, category, rerank, useLlm: health?.llm ? useLlm : false })
+          ? // null = let the server decide (it uses the LLM whenever an API key is configured)
+            await api.ask({ query: q, category, rerank, useLlm: useLlm ? null : false })
           : await api.search({ q, mode: m, category });
       setResponse(result);
     } catch (e) {
