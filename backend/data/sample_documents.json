@@ -1,0 +1,92 @@
+[
+  {
+    "name": "Database Design Guidelines",
+    "category": "Engineering",
+    "description": "Conventions for designing relational database schemas at Quillfield: normalization, keys, naming and indexing.",
+    "content": "Good database design starts with understanding the data before writing any schema. Model each real-world entity as its own table and normalize to third normal form unless you have measured a reason not to. Every table needs a surrogate primary key, and foreign keys must be declared so the database enforces relationships. Use snake_case for table and column names and keep names singular. Add an index for every column used in joins or frequent filters, but avoid indexing low-cardinality columns. Store timestamps in UTC. Prefer NOT NULL with sensible defaults over nullable columns. When a design involves more than five tables, ask for a design review from the data platform team before migrating production. Schema changes must ship as versioned migrations that can be rolled back."
+  },
+  {
+    "name": "PostgreSQL Backup and Restore Runbook",
+    "category": "Engineering",
+    "description": "Step-by-step runbook for nightly PostgreSQL database backups, verification and point-in-time restore.",
+    "content": "Production PostgreSQL databases are backed up every night at 01:00 UTC with a full base backup, and write-ahead logs are archived continuously to object storage. Backups are kept for 35 days. Every Monday an automated job restores the latest backup into a scratch database and runs consistency checks; a failed check pages the on-call engineer. To restore after data loss, first stop application writes, then choose the recovery target time, restore the base backup and replay the archived logs up to that point. Verify row counts against the monitoring dashboard before reopening traffic. Never restore directly over the primary database without approval from the database owner. Document every restore in the operations log."
+  },
+  {
+    "name": "API Versioning Standards",
+    "category": "Engineering",
+    "description": "How Quillfield services version public REST APIs, announce deprecations and keep clients compatible.",
+    "content": "All public REST endpoints carry a major version in the URL path, for example /v2/orders. Additive changes such as new optional fields do not require a new version. Removing a field, renaming it or changing its type is a breaking change and requires a new major version. A deprecated API version must remain available for at least six months after the deprecation notice. Deprecation is announced in the changelog, through the Deprecation response header and by email to registered API consumers. Each version has its own contract tests in continuous integration. Internal services may use gRPC, but the same compatibility rules apply."
+  },
+  {
+    "name": "Engineering Handbook",
+    "category": "Engineering",
+    "description": "A broad overview of how the Quillfield engineering organisation works: teams, rituals, tooling and expectations.",
+    "content": "Welcome to engineering at Quillfield. This handbook explains how we work together and where to find things. Engineering is organised into product teams of five to eight people, each owning a set of services end to end. Teams plan in two-week cycles and hold a short planning meeting, a mid-cycle check-in and a retrospective. Work is tracked on the team board, and every piece of work should be linked to a goal. Code lives in the company monorepo. Every change goes through a pull request with at least one reviewer, and the author is responsible for merging and monitoring the release. We value small, frequent releases over large ones. Continuous integration runs unit tests, linting and security scanning on every pull request. Feature flags let us ship code before it is visible to customers. Our main languages are Python and TypeScript, and new services start from the service template. Each service has an owner listed in the service catalogue, along with its dashboards and alerts. On-call rotations are weekly; on-call engineers are compensated and should hand over open issues at the end of the week. When something breaks, follow the incident process described by the security team. For storage, most services use a managed database, and the platform team publishes the standards for schema design. Public interfaces must follow the API standards. We write design documents for any change that affects more than one team, and we keep them short. Learning matters: every engineer has a yearly learning budget and two learning days per quarter. Mentoring is part of every senior engineer's role. If you are unsure about anything, ask in the engineering help channel; nobody is expected to know everything."
+  },
+  {
+    "name": "Incident Response Playbook",
+    "category": "Security",
+    "description": "What to do when a security incident or major outage happens: severity levels, roles, communication and postmortems.",
+    "content": "A security incident is any event that threatens the confidentiality, integrity or availability of Quillfield systems or data. Anyone who suspects an incident must report it immediately in the incident channel or by paging security on-call. The first responder assigns a severity from SEV1 to SEV4 and an incident commander. SEV1 incidents, such as a confirmed data breach or a full outage, require updates to leadership every 30 minutes. Contain first: revoke compromised credentials, isolate affected hosts and preserve logs for investigation. Do not delete evidence. Customer communication is approved by the incident commander and legal. Within five working days of resolution, the team writes a blameless postmortem with a timeline, root cause and follow-up actions."
+  },
+  {
+    "name": "Password and Access Management Policy",
+    "category": "Security",
+    "description": "Rules for passwords, multi-factor authentication, access requests and access reviews.",
+    "content": "All employees must use the company password manager and generate a unique password of at least 16 characters for every system. Multi-factor authentication is mandatory for email, source control, cloud consoles and the VPN. Access follows the principle of least privilege: request only the access your role needs through the access request portal, and your manager approves it. Production access is time-limited and expires after eight hours. Access is reviewed every quarter, and unused accounts are disabled after 60 days. Never share passwords or one-time codes, even with IT staff. Remote access to internal systems is only allowed through the company VPN. Report a lost laptop or phone to IT within one hour."
+  },
+  {
+    "name": "Data Retention and Deletion Policy",
+    "category": "Security",
+    "description": "How long Quillfield keeps different kinds of data and how data is deleted at the end of its retention period.",
+    "content": "Data must not be kept longer than it is needed. Customer account data is retained while the account is active and deleted within 30 days of account closure. Application logs are kept for 90 days, and security audit logs for one year. Financial records are retained for seven years to meet legal requirements. When retention ends, data is deleted from the primary database, replicas and analytics copies; backups age out naturally within their own retention window. Customers can request deletion of their personal data at any time through the privacy portal, and the request must be completed within 30 days. Exceptions require written approval from the data protection officer."
+  },
+  {
+    "name": "Employee Leave Policy",
+    "category": "HR",
+    "description": "Vacation, sick leave, parental leave and public holidays at Quillfield, and how to request time off.",
+    "content": "Full-time employees receive 24 days of paid vacation leave per calendar year, accrued monthly. Up to five unused vacation days can be carried over into the next year. Request vacation at least two weeks in advance through the HR portal so your manager can plan coverage. Sick leave is separate from vacation: you may take up to 12 paid sick days per year, and a doctor's note is required for absences longer than three consecutive days. Parents receive 16 weeks of paid parental leave, which can be taken flexibly within the first year. Public holidays follow the local office calendar. Unpaid leave and sabbaticals are possible after two years of service with HR approval."
+  },
+  {
+    "name": "New Employee Onboarding Checklist",
+    "category": "HR",
+    "description": "Everything a new hire needs during the first two weeks: laptop, accounts, introductions and training.",
+    "content": "Before day one, IT ships a laptop and HR sends the welcome pack. On your first day, set up the password manager, enable multi-factor authentication and sign the security agreement. Your manager will introduce you to your team and assign an onboarding buddy. During the first week, complete the mandatory security and privacy training, request access to the tools your role needs, and read the handbook for your department. Engineers should request database read access and a development environment through the access request portal. By the end of week two you should have shipped a small first task and scheduled a check-in with your manager. Ask your buddy anything; there are no silly questions."
+  },
+  {
+    "name": "Remote Work Guidelines",
+    "category": "HR",
+    "description": "Expectations for working from home or other locations, equipment, core hours and security.",
+    "content": "Quillfield supports remote work for most roles. Employees may work remotely up to four days a week, and fully remote arrangements need manager and HR approval. Core collaboration hours are 10:00 to 15:00 in your team's main time zone; outside those hours, organise your day as you prefer. A one-time home office allowance covers a desk, chair and monitor. Always connect through the company VPN, lock your laptop when you step away and never work from public Wi-Fi without the VPN. Working from another country for more than 30 days requires approval because of tax and legal rules. Keep your calendar up to date so colleagues know when you are available."
+  },
+  {
+    "name": "Travel and Expense Reimbursement Policy",
+    "category": "Finance",
+    "description": "What business travel and expenses are covered, spending limits, and how to get reimbursed.",
+    "content": "Business travel must be approved by your manager before booking. Book flights and hotels through the company travel tool; economy class is standard for flights under six hours. Daily meal allowances depend on the destination and are listed in the travel tool. Keep itemised receipts for every expense over 25 euros. To get reimbursed, submit an expense claim in the finance portal within 30 days of the expense, attach the receipts and select the correct cost centre. Claims are reviewed by your manager and then by finance, and approved reimbursements are paid with the next monthly salary. Personal expenses, alcohol beyond a modest amount with client dinners, and fines are never reimbursed."
+  },
+  {
+    "name": "Quarterly Budget Planning Process",
+    "category": "Finance",
+    "description": "How departments plan, submit and review their budgets each quarter.",
+    "content": "Budget planning runs every quarter on a fixed calendar. Six weeks before the quarter starts, finance shares the planning template and last quarter's actuals. Each department head drafts a budget covering headcount, software subscriptions, travel and other operating costs. Drafts are reviewed with the finance business partner, who challenges assumptions and checks them against company targets. The leadership team approves final budgets two weeks before the quarter begins. During the quarter, spending is tracked against the budget in the finance dashboard, and any overspend above ten percent must be explained in the monthly review. Unused budget does not roll over to the next quarter."
+  },
+  {
+    "name": "Vendor Invoice Payment Procedure",
+    "category": "Finance",
+    "description": "How supplier invoices are received, approved and paid, including payment terms.",
+    "content": "All vendor invoices must be sent to the accounts payable mailbox, never to individual employees. Every invoice must reference a valid purchase order number. Accounts payable matches the invoice against the purchase order and the goods receipt, and the budget owner approves it in the finance portal. Standard payment terms are 30 days from the invoice date. Payments run twice a week by bank transfer. Urgent payments outside the schedule need approval from the finance controller. New vendors must complete the supplier onboarding form, including bank details verification, before their first invoice can be paid. Report any request to change a vendor's bank details to finance immediately, as this is a common fraud pattern."
+  },
+  {
+    "name": "UI Design System",
+    "category": "Product",
+    "description": "The shared design language for Quillfield products: colours, typography, components and accessibility rules.",
+    "content": "The design system keeps every Quillfield product visually consistent and accessible. It defines colour tokens, a typography scale, spacing units and a library of reusable components such as buttons, forms, tables and dialogs. Designers work from the shared design library, and engineers use the matching component package, so a change to a component updates every product. New components must go through design review before they are added. All components meet accessibility guidelines: sufficient colour contrast, full keyboard navigation and descriptive labels for screen readers. Icons come from a single icon set. When a product needs something the system does not offer, propose an addition instead of building a one-off design."
+  },
+  {
+    "name": "Product Roadmap Planning Guide",
+    "category": "Product",
+    "description": "How product managers build, prioritise and communicate the product roadmap.",
+    "content": "The product roadmap describes the problems we plan to solve over the next three quarters, not a list of features with dates. Roadmap planning starts with customer research, usage data and input from sales and support. Product managers score opportunities by customer impact, strategic fit and estimated effort, and review the ranking with engineering and design leads. The near-term quarter is committed; later quarters are directional and may change. The roadmap is published internally after each quarterly planning cycle and reviewed monthly. When priorities change, the product manager updates the roadmap and explains the trade-off to affected teams and customers."
+  }
+]
