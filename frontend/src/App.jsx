@@ -1,19 +1,21 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
 
+// One search box. "smart" = hybrid ranking (keywords + meaning) with explanations: the default.
+// The other modes are only exposed under "Advanced" for comparing ranking methods.
 const MODES = [
-  { id: "ask", label: "Ask a question", hint: "Natural language, hybrid ranking, explanations" },
-  { id: "hybrid", label: "Hybrid", hint: "Keywords + meaning (RRF)" },
-  { id: "keyword", label: "Keyword", hint: "BM25 ranking" },
-  { id: "semantic", label: "Semantic", hint: "Embeddings only" },
+  { id: "smart", label: "Smart: keywords + meaning (default)" },
+  { id: "keyword", label: "Keywords only (BM25)" },
+  { id: "semantic", label: "Meaning only (embeddings)" },
 ];
+const LEGACY_MODES = { ask: "smart", hybrid: "smart" };
 
 const EXAMPLES = [
-  { mode: "ask", q: "Where can I find information about database design?" },
-  { mode: "keyword", q: "vacation leave" },
-  { mode: "hybrid", q: "planning" },
-  { mode: "ask", q: "how do I take time off" },
-  { mode: "keyword", q: "quantum physics" },
+  "Where can I find information about database design?",
+  "vacation leave",
+  "how do I take time off",
+  "planning",
+  "quantum physics",
 ];
 
 function formatDate(iso) {
@@ -120,7 +122,7 @@ function DocumentPanel({ id, onClose }) {
 
 export default function App() {
   const [query, setQuery] = useState("");
-  const [mode, setMode] = useState("ask");
+  const [mode, setMode] = useState("smart");
   const [category, setCategory] = useState("");
   const [rerank, setRerank] = useState(false);
   const [useLlm, setUseLlm] = useState(true);
@@ -138,7 +140,8 @@ export default function App() {
     api.list().then((r) => setAllDocs(r.items)).catch((e) => setError(e.message));
     const params = new URLSearchParams(window.location.search);
     const q = params.get("q");
-    const m = MODES.some((x) => x.id === params.get("mode")) ? params.get("mode") : "ask";
+    const requested = LEGACY_MODES[params.get("mode")] ?? params.get("mode");
+    const m = MODES.some((x) => x.id === requested) ? requested : "smart";
     if (q) {
       setQuery(q);
       setMode(m);
@@ -156,10 +159,10 @@ export default function App() {
     setLoading(true);
     try {
       const result =
-        m === "ask"
+        m === "smart"
           ? await api.ask({ query: q, category, rerank, useLlm: health?.llm ? useLlm : false })
           : await api.search({ q, mode: m, category });
-      setResponse({ ...result, kind: m });
+      setResponse(result);
     } catch (e) {
       setResponse(null);
       setError(e.message);
@@ -173,10 +176,9 @@ export default function App() {
     run();
   }
 
-  function tryExample(ex) {
-    setQuery(ex.q);
-    setMode(ex.mode);
-    run(ex.q, ex.mode);
+  function tryExample(q) {
+    setQuery(q);
+    run(q, mode);
   }
 
   const results = response?.results ?? [];
@@ -200,28 +202,14 @@ export default function App() {
       </header>
 
       <form className="search" onSubmit={submit}>
-        <div className="modes" role="radiogroup" aria-label="Search mode">
-          {MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              role="radio"
-              aria-checked={mode === m.id}
-              className={mode === m.id ? "mode active" : "mode"}
-              title={m.hint}
-              onClick={() => setMode(m.id)}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
         <div className="row">
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={mode === "ask" ? "e.g. How do I get reimbursed for travel?" : "e.g. database backup"}
+            placeholder="Type keywords or ask a question, e.g. How do I get reimbursed for travel?"
             aria-label="Search query"
             maxLength={300}
+            autoFocus
           />
           <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
             <option value="">All categories</option>
@@ -233,20 +221,33 @@ export default function App() {
             {loading ? "Searching…" : "Search"}
           </button>
         </div>
-        {mode === "ask" && (
+        <details className="advanced">
+          <summary>Advanced options</summary>
           <div className="options">
             <label>
-              <input type="checkbox" checked={rerank} onChange={(e) => setRerank(e.target.checked)} /> Re-rank with
-              cross-encoder
+              Ranking:{" "}
+              <select value={mode} onChange={(e) => setMode(e.target.value)} aria-label="Ranking method">
+                {MODES.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
             </label>
-            {health?.llm && (
+            {mode === "smart" && (
               <label>
-                <input type="checkbox" checked={useLlm} onChange={(e) => setUseLlm(e.target.checked)} /> AI answer with
-                citations
+                <input type="checkbox" checked={rerank} onChange={(e) => setRerank(e.target.checked)} /> Re-rank with
+                cross-encoder
+              </label>
+            )}
+            {mode === "smart" && health?.llm && (
+              <label>
+                <input type="checkbox" checked={useLlm} onChange={(e) => setUseLlm(e.target.checked)} /> AI answer
+                with citations
               </label>
             )}
           </div>
-        )}
+        </details>
       </form>
 
       {error && <p className="error">{error}</p>}
@@ -264,7 +265,10 @@ export default function App() {
               </span>
             )}
             <span>
-              {response.total} result{response.total === 1 ? "" : "s"} · {response.mode ?? response.interpreted_query?.mode} ranking
+              {response.total} result{response.total === 1 ? "" : "s"} ·{" "}
+              {{ hybrid: "keywords + meaning", keyword: "keywords only", semantic: "meaning only" }[
+                response.mode ?? response.interpreted_query?.mode
+              ]}
             </span>
           </div>
           {response.notes?.map((n) => (
@@ -301,10 +305,9 @@ export default function App() {
         <section className="browse">
           <h3>Try an example</h3>
           <div className="examples">
-            {EXAMPLES.map((ex) => (
-              <button key={ex.q} type="button" className="example" onClick={() => tryExample(ex)}>
-                <span className="muted small">{MODES.find((m) => m.id === ex.mode).label}</span>
-                {ex.q}
+            {EXAMPLES.map((q) => (
+              <button key={q} type="button" className="example" onClick={() => tryExample(q)}>
+                {q}
               </button>
             ))}
           </div>

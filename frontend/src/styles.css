@@ -36,7 +36,10 @@ h3 { margin: 26px 0 10px; font-size: 15px; }
 .row select { padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .primary { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 22px; cursor: pointer; font-weight: 600; }
 .primary:disabled { opacity: 0.55; cursor: default; }
-.options { display: flex; gap: 18px; margin-top: 10px; font-size: 14px; color: var(--muted); flex-wrap: wrap; }
+.options { display: flex; gap: 18px; margin-top: 10px; font-size: 14px; color: var(--muted); flex-wrap: wrap; align-items: center; }
+.options select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.advanced { margin-top: 10px; font-size: 14px; color: var(--muted); }
+.advanced summary { cursor: pointer; width: fit-content; }
 
 .error { background: #fdecea; color: #a12d20; border: 1px solid #f5c2bc; border-radius: 8px; padding: 10px 14px; margin-top: 16px; }
 .note { background: #fff8e6; border: 1px solid #f2dfa7; border-radius: 8px; padding: 8px 12px; font-size: 14px; margin: 8px 0 0; }
