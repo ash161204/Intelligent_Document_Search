@@ -1,0 +1,329 @@
+import { useEffect, useState } from "react";
+import { api } from "./api.js";
+
+const MODES = [
+  { id: "ask", label: "Ask a question", hint: "Natural language, hybrid ranking, explanations" },
+  { id: "hybrid", label: "Hybrid", hint: "Keywords + meaning (RRF)" },
+  { id: "keyword", label: "Keyword", hint: "BM25 ranking" },
+  { id: "semantic", label: "Semantic", hint: "Embeddings only" },
+];
+
+const EXAMPLES = [
+  { mode: "ask", q: "Where can I find information about database design?" },
+  { mode: "keyword", q: "vacation leave" },
+  { mode: "hybrid", q: "planning" },
+  { mode: "ask", q: "how do I take time off" },
+  { mode: "keyword", q: "quantum physics" },
+];
+
+function formatDate(iso) {
+  return iso ? new Date(iso).toLocaleString() : "";
+}
+
+function Highlight({ text, terms }) {
+  if (!terms?.length) return text;
+  const escaped = terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const re = new RegExp(`\\b(${escaped.join("|")})\\w*`, "gi");
+  const parts = [];
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    parts.push(text.slice(last, m.index), <mark key={m.index}>{m[0]}</mark>);
+    last = m.index + m[0].length;
+  }
+  parts.push(text.slice(last));
+  return parts;
+}
+
+function AnswerText({ text, onCite }) {
+  return text.split(/(\[\d+\])/g).map((part, i) => {
+    const m = part.match(/^\[(\d+)\]$/);
+    return m ? (
+      <button key={i} type="button" className="cite" onClick={() => onCite(Number(m[1]) - 1)}>
+        {part}
+      </button>
+    ) : (
+      part
+    );
+  });
+}
+
+function ResultCard({ result, rank, onOpen }) {
+  return (
+    <li className="result" id={`result-${rank}`}>
+      <div className="result-head">
+        <span className="rank">#{rank}</span>
+        <button type="button" className="title-link" onClick={() => onOpen(result.id)}>
+          {result.name}
+        </button>
+        <span className="chip">{result.category}</span>
+        <span className={`chip quality ${result.match_quality}`}>{result.match_quality} match</span>
+      </div>
+      <p className="desc">{result.description}</p>
+      {result.snippet && (
+        <blockquote className="snippet">
+          <Highlight text={result.snippet} terms={result.matched_terms} />
+        </blockquote>
+      )}
+      <p className="reason">
+        <strong>Why: </strong>
+        {result.reason}
+      </p>
+      <div className="meta">
+        <span className="bar" title={`relevance ${Math.round(result.relevance * 100)}%`}>
+          <span style={{ width: `${Math.max(4, result.relevance * 100)}%` }} />
+        </span>
+        <span>score {result.score}</span>
+        {result.bm25_rank != null && <span>keyword #{result.bm25_rank}</span>}
+        {result.semantic_rank != null && <span>meaning #{result.semantic_rank}</span>}
+        {result.semantic_score != null && <span>similarity {result.semantic_score.toFixed(2)}</span>}
+      </div>
+    </li>
+  );
+}
+
+function DocumentPanel({ id, onClose }) {
+  const [doc, setDoc] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    setDoc(null);
+    setError(null);
+    api.get(id).then(setDoc).catch((e) => setError(e.message));
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [id, onClose]);
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <aside className="panel" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="close" onClick={onClose} aria-label="Close">
+          ×
+        </button>
+        {error && <p className="error">{error}</p>}
+        {!doc && !error && <p className="muted">Loading…</p>}
+        {doc && (
+          <>
+            <span className="chip">{doc.category}</span>
+            <h2>{doc.name}</h2>
+            <p className="desc">{doc.description}</p>
+            <p className="muted small">
+              Document #{doc.id} · created {formatDate(doc.created_at)} · updated {formatDate(doc.updated_at)}
+            </p>
+            <div className="content">{doc.content}</div>
+          </>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+export default function App() {
+  const [query, setQuery] = useState("");
+  const [mode, setMode] = useState("ask");
+  const [category, setCategory] = useState("");
+  const [rerank, setRerank] = useState(false);
+  const [useLlm, setUseLlm] = useState(true);
+  const [health, setHealth] = useState(null);
+  const [categories, setCategories] = useState([]);
+  const [allDocs, setAllDocs] = useState([]);
+  const [response, setResponse] = useState(null);
+  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [openId, setOpenId] = useState(null);
+
+  useEffect(() => {
+    api.health().then(setHealth).catch(() => setHealth({ status: "down" }));
+    api.categories().then(setCategories).catch(() => {});
+    api.list().then((r) => setAllDocs(r.items)).catch((e) => setError(e.message));
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get("q");
+    const m = MODES.some((x) => x.id === params.get("mode")) ? params.get("mode") : "ask";
+    if (q) {
+      setQuery(q);
+      setMode(m);
+      run(q, m);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function run(q = query, m = mode) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("q", q);
+    url.searchParams.set("mode", m);
+    window.history.replaceState(null, "", url);
+    setError(null);
+    setLoading(true);
+    try {
+      const result =
+        m === "ask"
+          ? await api.ask({ query: q, category, rerank, useLlm: health?.llm ? useLlm : false })
+          : await api.search({ q, mode: m, category });
+      setResponse({ ...result, kind: m });
+    } catch (e) {
+      setResponse(null);
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function submit(e) {
+    e.preventDefault();
+    run();
+  }
+
+  function tryExample(ex) {
+    setQuery(ex.q);
+    setMode(ex.mode);
+    run(ex.q, ex.mode);
+  }
+
+  const results = response?.results ?? [];
+  const keywords = response?.interpreted_query?.keywords;
+
+  return (
+    <div className="page">
+      <header className="top">
+        <div>
+          <h1>Document Search</h1>
+          <p className="muted">Find company documents by keywords or by asking a question.</p>
+        </div>
+        {health && (
+          <div className="status">
+            <span className={health.status === "ok" ? "dot ok" : "dot bad"} />
+            {health.status === "ok" ? `${health.documents} documents` : "API unavailable"}
+            {health.semantic && <span className="chip">semantic: {health.semantic}</span>}
+            {health.llm && <span className="chip">LLM on</span>}
+          </div>
+        )}
+      </header>
+
+      <form className="search" onSubmit={submit}>
+        <div className="modes" role="radiogroup" aria-label="Search mode">
+          {MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={mode === m.id}
+              className={mode === m.id ? "mode active" : "mode"}
+              title={m.hint}
+              onClick={() => setMode(m.id)}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <div className="row">
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={mode === "ask" ? "e.g. How do I get reimbursed for travel?" : "e.g. database backup"}
+            aria-label="Search query"
+            maxLength={300}
+          />
+          <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
+            <option value="">All categories</option>
+            {categories.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+          <button type="submit" className="primary" disabled={loading || !query.trim()}>
+            {loading ? "Searching…" : "Search"}
+          </button>
+        </div>
+        {mode === "ask" && (
+          <div className="options">
+            <label>
+              <input type="checkbox" checked={rerank} onChange={(e) => setRerank(e.target.checked)} /> Re-rank with
+              cross-encoder
+            </label>
+            {health?.llm && (
+              <label>
+                <input type="checkbox" checked={useLlm} onChange={(e) => setUseLlm(e.target.checked)} /> AI answer with
+                citations
+              </label>
+            )}
+          </div>
+        )}
+      </form>
+
+      {error && <p className="error">{error}</p>}
+
+      {response && (
+        <section className="results-area">
+          <div className="summary">
+            {keywords && (
+              <span>
+                Searching for: <strong>{keywords.length ? keywords.join(", ") : "—"}</strong>
+                {response.interpreted_query.rewritten_query && (
+                  <> · rewritten as “{response.interpreted_query.rewritten_query}”</>
+                )}
+                {" · "}
+              </span>
+            )}
+            <span>
+              {response.total} result{response.total === 1 ? "" : "s"} · {response.mode ?? response.interpreted_query?.mode} ranking
+            </span>
+          </div>
+          {response.notes?.map((n) => (
+            <p key={n} className="note">
+              {n}
+            </p>
+          ))}
+          {response.answer && (
+            <div className="answer">
+              <h3>Answer</h3>
+              <p>
+                <AnswerText
+                  text={response.answer}
+                  onCite={(i) => document.getElementById(`result-${i + 1}`)?.scrollIntoView({ behavior: "smooth" })}
+                />
+              </p>
+            </div>
+          )}
+          {results.length === 0 ? (
+            <div className="empty">
+              <p>{response.message || "No results."}</p>
+            </div>
+          ) : (
+            <ol className="results">
+              {results.map((r, i) => (
+                <ResultCard key={r.id} result={r} rank={i + 1} onOpen={setOpenId} />
+              ))}
+            </ol>
+          )}
+        </section>
+      )}
+
+      {!response && !error && (
+        <section className="browse">
+          <h3>Try an example</h3>
+          <div className="examples">
+            {EXAMPLES.map((ex) => (
+              <button key={ex.q} type="button" className="example" onClick={() => tryExample(ex)}>
+                <span className="muted small">{MODES.find((m) => m.id === ex.mode).label}</span>
+                {ex.q}
+              </button>
+            ))}
+          </div>
+          <h3>All documents</h3>
+          <ul className="doc-list">
+            {allDocs.map((d) => (
+              <li key={d.id}>
+                <button type="button" className="title-link" onClick={() => setOpenId(d.id)}>
+                  {d.name}
+                </button>
+                <span className="chip">{d.category}</span>
+                <span className="muted small">{d.description}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {openId != null && <DocumentPanel id={openId} onClose={() => setOpenId(null)} />}
+    </div>
+  );
+}
