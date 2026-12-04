@@ -64,6 +64,16 @@ Search works **without** a key. The key only adds two extras: query rewriting an
 
 Main API endpoints: `GET /documents/search?q=...`, `POST /query`, `GET/POST /documents`, `GET/PATCH/DELETE /documents/{id}`, `GET /health`.
 
+## Assumptions and known limitations
+
+- Documents are plain-text English, and the collection is small (search indexes are kept in memory and rebuilt after every change).
+- A document name must be unique (case-insensitive). Category is free text.
+- Relevance scores are relative to each query (BM25 and RRF scores aren't percentages). "No meaningful result" uses two rules: a keyword match must cover at least half the query words, and a meaning-only match needs similarity of at least 0.32.
+- Keyword search doesn't know synonyms ("PTO" vs "leave") or fix typos. Meaning-based search covers part of this.
+- SQLite supports one writer at a time, which is fine for this scope but not for heavy concurrent use.
+- Free OpenRouter models are rate-limited and can be slow. If the LLM doesn't respond, the search results are still returned.
+- No authentication or deployment setup (out of scope per the brief).
+
 ## Add-ons with more time
 
 1. **File uploads:** upload PDF/Word files, extract the text automatically, keep the originals in object storage (S3/MinIO).
