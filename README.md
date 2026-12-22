@@ -4,6 +4,8 @@
 
 Manuals are long, and people rarely know the manual's own words for their problem. TechFix searches one manual by keywords *and* meaning, suggests one step at a time, checks each step against the manual before showing it, and says so when the manual doesn't cover the question.
 
+**Try it without an account:** open `/demo` on the live site, or click "Try it now". Real manuals are already there.
+
 ![TechFix suggests one step and shows the manual page it comes from](docs/screenshot.png)
 
 On 3,925 test questions about 42 real manuals it had never been tuned on:
@@ -18,12 +20,13 @@ How this was measured, and its limits: [backend/evals/README.md](backend/evals/R
 
 ## What it does
 
+- **No sign-up needed:** every visitor can start as a guest with a private, temporary account. Signing up later keeps everything.
+- **Sample manuals:** a real 3D printer manual and the real Ubuntu 16.04 guide, both openly licensed, plus a made-up washing machine. Each has example questions to click ([sources and licences](backend/data/samples/README.md)).
 - **Private library:** sign up, upload PDF manuals (10 MB, 400 pages), rename and delete them. Only the owner can open a manual.
 - **Search:** the five best pages, with the matching passage and how strong the match is. The page itself is shown alongside.
 - **Honest misses:** "This manual may not cover that" instead of a confident wrong page.
 - **Guided help** (with an API key): one safe step, "Did that help?", then the next step or "time for a technician". Every step links to its pages, and conversations are saved.
 - **Reads drawings:** for questions like "where is the filter?", a vision model looks at the page itself.
-- **Sample manual:** one click adds a manual for a made-up washing machine.
 
 Not supported yet: scanned PDFs without text.
 
@@ -98,5 +101,7 @@ Some choices, and why:
 - With a key, the conversation and the passages that were found go to the AI provider, plus up to two page pictures when a question needs them. The whole file and the user's email are never sent.
 - LangSmith tracing is off by default. Turned on, it records conversations and passages at LangSmith.
 - Passwords are hashed with Argon2, and session cookies are HttpOnly and stored only as hashes. Repeated wrong passwords are blocked for 15 minutes.
+- Everyone can read the sample manuals, but conversations about them are private.
+- Guest accounts stop working after 24 hours. Their data is deleted when the next guest starts. Guests can keep 2 manuals and have a smaller AI limit.
 - Deleting a manual or an account removes the file, its text and its vectors immediately.
 - The settings for a public server (HTTPS cookies, storage and AI limits) are in [docs/DEPLOY.md](docs/DEPLOY.md).

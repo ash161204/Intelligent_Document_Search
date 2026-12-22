@@ -32,8 +32,8 @@ class TooManyAttempts(AppError):
     status_code = 429
     code = "too_many_attempts"
 
-    def __init__(self):
-        super().__init__("Too many failed logins. Please wait 15 minutes and try again.")
+    def __init__(self, message: str = "Too many failed logins. Please wait 15 minutes and try again."):
+        super().__init__(message)
 
 
 class EmailTaken(AppError):

@@ -1,6 +1,6 @@
 export interface User {
   id: number;
-  email: string;
+  email: string | null; // null: a guest
 }
 
 export interface Manual {
@@ -10,6 +10,7 @@ export interface Manual {
   status: "processing" | "ready" | "failed";
   error: string | null;
   created_at: string;
+  sample: { credit: string; source: string | null; examples: string[] } | null; // set for the manuals everyone can use
 }
 
 export interface PageResult {
@@ -95,6 +96,7 @@ export const api = {
   me: () => request<User>("/auth/me"),
   signUp: (email: string, password: string) => request<User>("/auth/signup", json("POST", { email, password })),
   logIn: (email: string, password: string) => request<User>("/auth/login", json("POST", { email, password })),
+  startAsGuest: () => request<User>("/auth/guest", { method: "POST" }),
   logOut: () => request<void>("/auth/logout", { method: "POST" }),
   deleteAccount: () => request<void>("/auth/me", { method: "DELETE" }),
 
@@ -105,7 +107,6 @@ export const api = {
     form.append("file", file);
     return request<Manual>("/manuals", { method: "POST", body: form });
   },
-  addSample: () => request<Manual>("/manuals/sample", { method: "POST" }),
   rename: (id: string, title: string) => request<Manual>(`/manuals/${id}`, json("PATCH", { title })),
   remove: (id: string) => request<void>(`/manuals/${id}`, { method: "DELETE" }),
   search: (id: string, query: string, signal?: AbortSignal) =>

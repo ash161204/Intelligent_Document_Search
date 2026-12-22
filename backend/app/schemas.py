@@ -27,7 +27,15 @@ class LogIn(BaseModel):
 
 class UserOut(BaseModel):
     id: int
-    email: str
+    email: str | None  # None: a guest
+
+
+class Sample(BaseModel):
+    """Set for the manuals everyone can use."""
+
+    credit: str
+    source: str | None
+    examples: list[str]
 
 
 class ManualOut(BaseModel):
@@ -37,6 +45,7 @@ class ManualOut(BaseModel):
     status: Literal["processing", "ready", "failed"]
     error: str | None
     created_at: datetime
+    sample: Sample | None
 
 
 class Rename(BaseModel):

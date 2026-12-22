@@ -35,11 +35,14 @@ Optional: `LANGSMITH_TRACING` = `true` and `LANGSMITH_API_KEY` record every agen
 python scripts/smoke.py https://YOUR-ADDRESS.up.railway.app
 ```
 
-This makes a temporary account, uploads the sample, searches it, and deletes the account. Every later push to `main` puts the new version online.
+This starts as a guest, waits for the sample manuals, searches one, and deletes the guest. The very first start takes a few minutes to read the samples; after that they are saved.
+
+Share `https://YOUR-ADDRESS.up.railway.app/demo`: it opens the site as a guest, with no sign-up. Every later push to `main` puts the new version online.
 
 ## Good to know
 
 - After a quiet period, the first visit is slow or shows an error once, because the server has to start. Reload the page.
-- Groq's free limits are small. `AI_TURNS_TOTAL` (70 a day) and `AI_TURNS_PER_USER` (20 a day) share them out. When they run out, search still works.
+- Groq's free limits are small. `AI_TURNS_TOTAL` (70 a day), `AI_TURNS_PER_USER` (20 a day) and `AI_TURNS_PER_GUEST` (10 a day) share them out. When they run out, search still works.
 - If the app runs out of memory, move the same container to a host with 1 GB.
+- At most 20 guests an hour can start from one address (`GUESTS_PER_HOUR`).
 - There is no "forgot password" and no email verification yet.

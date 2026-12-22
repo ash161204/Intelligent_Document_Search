@@ -29,12 +29,17 @@ CLIENT_IP_HEADER = os.getenv("CLIENT_IP_HEADER", "").strip()  # where the host's
 LOGIN_ATTEMPTS = 8  # failed logins allowed per email and address ...
 LOGIN_WINDOW_SECONDS = 15 * 60  # ... in this long
 
+# Guests try the site without signing up. Each gets a private account that is deleted a day later.
+GUEST_HOURS = 24
+GUESTS_PER_HOUR = int(os.getenv("GUESTS_PER_HOUR") or "20")  # from one address
+MAX_MANUALS_PER_GUEST = 2
+
 # Uploads
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "10"))
 MAX_PAGES = int(os.getenv("MAX_PAGES", "400"))
 MAX_MANUALS_PER_USER = int(os.getenv("MAX_MANUALS_PER_USER", "20"))
 MAX_DATABASE_MB = int(os.getenv("MAX_DATABASE_MB") or "0")  # stop accepting uploads above this size; 0 = no limit
-SAMPLE_MANUAL = DATA_DIR / "sample_manual.pdf"
+SAMPLES_FILE = DATA_DIR / "samples" / "samples.json"  # manuals everyone can use; the PDFs are next to it
 STOPWORDS_FILE = DATA_DIR / "stopwords.txt"
 
 # Search (values chosen on the PM209 validation split, see evals/README.md)
@@ -52,6 +57,7 @@ LLM_FAST_MODEL = os.getenv("LLM_FAST_MODEL") or "openai/gpt-oss-20b"  # plans, a
 LLM_VISION_MODEL = os.getenv("LLM_VISION_MODEL") or "qwen/qwen3.8-27b"  # reads page pictures
 LLM_TIMEOUT = float(os.getenv("LLM_TIMEOUT") or "40")
 AI_TURNS_PER_USER = int(os.getenv("AI_TURNS_PER_USER") or "20")  # a day
+AI_TURNS_PER_GUEST = int(os.getenv("AI_TURNS_PER_GUEST") or "10")
 AI_TURNS_TOTAL = int(os.getenv("AI_TURNS_TOTAL") or "70")  # a day, everyone together
 
 # Optional: LangSmith records every agent step. LangGraph reads the same variables itself.

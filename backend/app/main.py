@@ -8,12 +8,12 @@ from typing import Annotated
 from uuid import UUID
 
 import psycopg
-from fastapi import Cookie, FastAPI, File, Request, Response, UploadFile
+from fastapi import FastAPI, File, Request, Response, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 from psycopg_pool import PoolTimeout
 
 from app import auth, chats, config, db, manuals
-from app.auth import Conn, User
+from app.auth import Conn, SessionCookie, User
 from app.errors import AppError, DatabaseUnavailable, UploadTooLarge
 from app.schemas import ChatOut, Health, LogIn, ManualOut, MessageIn, Rename, SearchIn, SearchOut, SignUp, UserOut
 from app.search import service
@@ -80,21 +80,28 @@ def _address(request: Request) -> str:
 
 
 @app.post("/auth/signup", response_model=UserOut, status_code=201, tags=["accounts"])
-def sign_up(conn: Conn, body: SignUp, response: Response):
-    user = auth.sign_up(conn, body.email, body.password)
-    _set_cookie(response, auth.start_session(conn, user["id"]))
+def sign_up(conn: Conn, body: SignUp, response: Response, techfix_session: SessionCookie = None):
+    user = auth.sign_up(conn, body.email, body.password, techfix_session)
+    _set_cookie(response, auth.start_session(conn, user))
+    return user
+
+
+@app.post("/auth/guest", response_model=UserOut, status_code=201, tags=["accounts"], summary="Try the site without signing up")
+def start_as_guest(conn: Conn, request: Request, response: Response):
+    user = auth.add_guest(conn, _address(request))
+    _set_cookie(response, auth.start_session(conn, user))
     return user
 
 
 @app.post("/auth/login", response_model=UserOut, tags=["accounts"])
 def log_in(conn: Conn, body: LogIn, request: Request, response: Response):
     user = auth.log_in(conn, body.email.strip(), body.password, _address(request))
-    _set_cookie(response, auth.start_session(conn, user["id"]))
+    _set_cookie(response, auth.start_session(conn, user))
     return user
 
 
 @app.post("/auth/logout", status_code=204, tags=["accounts"])
-def log_out(conn: Conn, response: Response, techfix_session: Annotated[str | None, Cookie(alias=config.COOKIE_NAME)] = None):
+def log_out(conn: Conn, response: Response, techfix_session: SessionCookie = None):
     if techfix_session:
         auth.end_session(conn, techfix_session)
     response.delete_cookie(config.COOKIE_NAME, path="/")
@@ -125,12 +132,7 @@ def upload_manual(conn: Conn, user: User, file: Annotated[UploadFile, File()]):
     data = file.file.read(limit + 1)
     if len(data) > limit:
         raise UploadTooLarge(f"This file is too large. The limit is {config.MAX_UPLOAD_MB} MB.")
-    return manuals.add(conn, user["id"], file.filename or "", data)
-
-
-@app.post("/manuals/sample", response_model=ManualOut, status_code=201, tags=["manuals"])
-def add_sample_manual(conn: Conn, user: User):
-    return manuals.add(conn, user["id"], "Sample washing machine manual.pdf", config.SAMPLE_MANUAL.read_bytes())
+    return manuals.add(conn, user, file.filename or "", data)
 
 
 @app.get("/manuals/{manual_id}", response_model=ManualOut, tags=["manuals"])
@@ -170,7 +172,7 @@ def _lines(stream) -> StreamingResponse:
 
 @app.post("/manuals/{manual_id}/chats", tags=["guided help"], summary="Describe a problem; streams progress, then the first step")
 def start_chat(conn: Conn, user: User, manual_id: UUID, body: MessageIn):
-    return _lines(chats.begin(conn, user["id"], manual_id, body.text))
+    return _lines(chats.begin(conn, user, manual_id, body.text))
 
 
 @app.get("/chats/{chat_id}", response_model=ChatOut, tags=["guided help"])
@@ -181,4 +183,4 @@ def get_chat(conn: Conn, user: User, chat_id: UUID):
 @app.post("/chats/{chat_id}/messages", tags=["guided help"], summary="Reply; streams progress, then the next step")
 def continue_chat(conn: Conn, user: User, chat_id: UUID, body: MessageIn):
     chat = chats.get(conn, user["id"], chat_id)
-    return _lines(chats.begin(conn, user["id"], chat["manual_id"], body.text, chat))
+    return _lines(chats.begin(conn, user, chat["manual_id"], body.text, chat))

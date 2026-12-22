@@ -88,12 +88,15 @@ export default function ManualPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, query]);
 
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    const problem = draft.trim();
+  function ask(problem: string) {
     if (!problem) return;
     setParams({ q: problem });
     setGuide(canGuide ? { problem, nonce: Date.now() } : null);
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    ask(draft.trim());
   }
 
   if (!manual)
@@ -128,6 +131,16 @@ export default function ManualPage() {
             </button>
           </div>
         </form>
+        {!query && manual.sample && (
+          <div className="examples">
+            <span className="muted">Try one:</span>
+            {manual.sample.examples.map((example) => (
+              <button key={example} className="button" onClick={() => ask(example)}>
+                {example}
+              </button>
+            ))}
+          </div>
+        )}
 
         {guide && (
           <Guide

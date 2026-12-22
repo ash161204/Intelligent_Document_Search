@@ -12,12 +12,12 @@ import psycopg  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import auth, config, db  # noqa: E402
+from app import auth, config, db, manuals  # noqa: E402
 from app.main import app  # noqa: E402
 from app.search import models  # noqa: E402
 from app.search.tokenizer import tokenize  # noqa: E402
 
-SAMPLE = config.SAMPLE_MANUAL.read_bytes()
+SAMPLE = (config.SAMPLES_FILE.parent / "aquaspin-as-700.pdf").read_bytes()
 
 
 def fake_vector(text: str) -> np.ndarray:
@@ -50,6 +50,7 @@ def database_url(tmp_path_factory):
 def running_app(database_url):
     patch = pytest.MonkeyPatch()
     patch.setattr(config, "DATABASE_URL", database_url)
+    patch.setattr(manuals, "sync_samples", lambda: None)  # test_samples.py adds them where they are needed
     patch.setattr(models, "embed_passages", lambda texts, batch_size=16: np.stack([fake_vector(t) for t in texts]))
     patch.setattr(models, "embed_query", fake_vector)
     patch.setattr(models, "rerank_scores", fake_scores)
@@ -64,6 +65,7 @@ def new_client(running_app):
     with db.pool.connection() as conn:
         conn.execute("TRUNCATE users, ai_usage RESTART IDENTITY CASCADE")
     auth.failed_logins.clear()
+    auth.new_guests.clear()
     return lambda: TestClient(running_app)  # not entered: the app is already started
 
 

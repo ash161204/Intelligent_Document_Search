@@ -1,4 +1,4 @@
-"""Builds data/sample_manual.pdf: a manual for a made-up washing machine, used by "Try the sample" and the tests.
+"""Builds data/samples/aquaspin-as-700.pdf: a manual for a made-up washing machine, used as a sample and by the tests.
 
     python data/make_sample_manual.py
 """
@@ -162,7 +162,7 @@ def page_number(canvas, doc):
 
 
 if __name__ == "__main__":
-    out = Path(__file__).with_name("sample_manual.pdf")
+    out = Path(__file__).with_name("samples") / "aquaspin-as-700.pdf"
     SimpleDocTemplate(str(out), pagesize=A5, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=15 * mm, bottomMargin=16 * mm,
                       title="AquaSpin AS-700 washing machine", author="TechFix sample", invariant=1).build(
         STORY, onFirstPage=page_number, onLaterPages=page_number)

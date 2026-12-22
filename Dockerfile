@@ -12,7 +12,8 @@ WORKDIR /app
 COPY backend/requirements.txt .
 RUN pip install -r requirements.txt
 COPY backend/app ./app
-COPY backend/data/sample_manual.pdf backend/data/stopwords.txt ./data/
+COPY backend/data/stopwords.txt ./data/
+COPY backend/data/samples ./data/samples
 
 # Bake the two small search models into the image, so the server never downloads anything at start.
 RUN python -c "from app.search import models; models.warm_up()"

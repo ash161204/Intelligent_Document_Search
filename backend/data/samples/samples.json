@@ -1,0 +1,23 @@
+[
+  {
+    "file": "lulzbot-mini.pdf",
+    "title": "LulzBot Mini 3D printer",
+    "credit": "Real manual by Aleph Objects, Inc., CC BY-SA 4.0",
+    "source": "https://download.lulzbot.com/Mini/1.04/documentation/Manual/",
+    "examples": ["The printer squeaks when it moves", "My prints don't stick to the bed", "Can I clean the print surface with acetone?"]
+  },
+  {
+    "file": "ubuntu-16.04.pdf",
+    "title": "Getting Started with Ubuntu 16.04",
+    "credit": "Real manual by the Ubuntu Manual Team, CC BY-SA 3.0",
+    "source": "https://web.archive.org/web/20180110194155/http://files.ubuntu-manual.org/manuals/getting-started-with-ubuntu/16.04/en_US/screen/Getting%20Started%20with%20Ubuntu%2016.04.pdf",
+    "examples": ["My Wi-Fi doesn't work", "There is no sound", "How do I add a printer?"]
+  },
+  {
+    "file": "aquaspin-as-700.pdf",
+    "title": "AquaSpin AS-700 washing machine",
+    "credit": "A made-up machine, written for this demo",
+    "source": null,
+    "examples": ["It won't drain", "The machine shakes when it spins", "What does error E50 mean?"]
+  }
+]

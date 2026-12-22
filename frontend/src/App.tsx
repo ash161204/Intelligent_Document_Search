@@ -26,9 +26,18 @@ function AccountMenu() {
     }
   }
 
+  if (!user?.email)
+    return (
+      <nav className="account" aria-label="Account">
+        <span className="account-email">Guest</span>
+        <Link className="link" to="/signup">
+          Create an account
+        </Link>
+      </nav>
+    );
   return (
     <nav className="account" aria-label="Account">
-      <span className="account-email">{user?.email}</span>
+      <span className="account-email">{user.email}</span>
       <button className="link" onClick={() => dialog.current?.showModal()}>
         Delete account
       </button>
@@ -49,6 +58,27 @@ function AccountMenu() {
         </div>
       </dialog>
     </nav>
+  );
+}
+
+/** /demo: a link that opens the site without signing up. */
+function Demo() {
+  const { user, setUser } = useSession();
+  const started = useRef(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (user || started.current) return;
+    started.current = true;
+    api.startAsGuest().then(setUser, (e) => setError(messageOf(e)));
+  }, [user, setUser]);
+
+  if (user) return <Navigate to="/" replace />;
+  return (
+    <main className="center">
+      {error ? <p role="alert">{error}</p> : <p className="muted">Opening the demo…</p>}
+      {error && <Link to="/signup">Create an account</Link>}
+    </main>
   );
 }
 
@@ -95,6 +125,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<AuthPage key="login" mode="login" />} />
         <Route path="/signup" element={<AuthPage key="signup" mode="signup" />} />
+        <Route path="/demo" element={<Demo />} />
         <Route element={<SignedIn />}>
           <Route path="/" element={<LibraryPage />} />
           <Route path="/manuals/:id" element={<ManualPage />} />

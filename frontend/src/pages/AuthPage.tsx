@@ -11,7 +11,7 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
   const [busy, setBusy] = useState(false);
   const signup = mode === "signup";
 
-  if (user) return <Navigate to="/" replace />;
+  if (user?.email) return <Navigate to="/" replace />;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -45,11 +45,20 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
       </section>
 
       <section className="auth-form">
+        {!user && (
+          <div className="try">
+            <Link className="button primary" to="/demo">
+              Try it now, no account needed
+            </Link>
+            <p className="muted">Opens with three sample manuals.</p>
+          </div>
+        )}
         <form onSubmit={submit}>
           <h2>{signup ? "Create your account" : "Log in"}</h2>
+          {user && signup && <p className="muted">Your manuals and conversations stay with you.</p>}
           <label>
             Email
-            <input type="email" autoComplete="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input type="email" autoComplete="email" required autoFocus={!!user} value={email} onChange={(e) => setEmail(e.target.value)} />
           </label>
           <label>
             Password
@@ -73,7 +82,7 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
               {error}
             </p>
           )}
-          <button className="button primary" disabled={busy}>
+          <button className={user ? "button primary" : "button"} disabled={busy}>
             {signup ? "Create account" : "Log in"}
           </button>
           <p className="muted">

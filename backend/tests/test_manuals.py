@@ -25,11 +25,6 @@ def test_upload_becomes_ready_and_is_listed(anna, washer):
     assert [m["id"] for m in anna.get("/manuals").json()] == [washer["id"]]
 
 
-def test_sample_manual_button(anna):
-    manual = anna.post("/manuals/sample").json()
-    assert wait_until_done(anna, manual["id"])["status"] == "ready"
-
-
 @pytest.mark.parametrize(("query", "page"), [
     ("Water stays in the drum", 7),
     ("What does error code E50 mean?", 8),

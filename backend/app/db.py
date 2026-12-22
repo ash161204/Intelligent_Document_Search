@@ -16,8 +16,8 @@ CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE TABLE IF NOT EXISTS users (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    email         text NOT NULL,
-    password_hash text NOT NULL,
+    email         text,  -- a guest has no email and no password
+    password_hash text,
     created_at    timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email ON users (lower(email));
@@ -32,13 +32,14 @@ CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions (user_id);
 
 CREATE TABLE IF NOT EXISTS manuals (
     id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id    bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+    user_id    bigint REFERENCES users ON DELETE CASCADE,  -- empty for the samples, which everyone can read
     title      text NOT NULL,
     sha256     bytea NOT NULL,
     page_count integer NOT NULL CHECK (page_count > 0),
     status     text NOT NULL DEFAULT 'processing' CHECK (status IN ('processing', 'ready', 'failed')),
     error      text,
     created_at timestamptz NOT NULL DEFAULT now(),
+    sample     jsonb,
     UNIQUE (user_id, sha256)
 );
 
@@ -61,6 +62,7 @@ CREATE TABLE IF NOT EXISTS chunks (
 CREATE TABLE IF NOT EXISTS chats (
     id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     manual_id  uuid NOT NULL REFERENCES manuals ON DELETE CASCADE,
+    user_id    bigint NOT NULL REFERENCES users ON DELETE CASCADE,
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS ix_chats_manual ON chats (manual_id);
@@ -79,6 +81,15 @@ CREATE TABLE IF NOT EXISTS ai_usage (
     turns   integer NOT NULL,
     PRIMARY KEY (day, user_id)
 );
+
+-- Brings databases made before guests and shared samples up to date. Does nothing on newer ones.
+ALTER TABLE users ALTER COLUMN email DROP NOT NULL, ALTER COLUMN password_hash DROP NOT NULL;
+ALTER TABLE manuals ALTER COLUMN user_id DROP NOT NULL, ADD COLUMN IF NOT EXISTS sample jsonb;
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS user_id bigint REFERENCES users ON DELETE CASCADE;
+UPDATE chats SET user_id = m.user_id FROM manuals m WHERE m.id = chats.manual_id AND chats.user_id IS NULL;
+ALTER TABLE chats ALTER COLUMN user_id SET NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_chats_user ON chats (user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_manuals_sample ON manuals (sha256) WHERE user_id IS NULL;
 """
 
 pool: ConnectionPool | None = None

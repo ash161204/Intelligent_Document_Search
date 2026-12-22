@@ -39,10 +39,15 @@ function ManualRow({ manual, onChanged, onDelete }: { manual: Manual; onChanged:
           {manual.page_count} {manual.page_count === 1 ? "page" : "pages"}
           {manual.status === "processing" && <span className="working">Reading the manual…</span>}
         </p>
+        {manual.sample && (
+          <p className="muted credit">
+            {manual.sample.source ? <a href={manual.sample.source}>{manual.sample.credit}</a> : manual.sample.credit}
+          </p>
+        )}
         {(error || manual.error) && <p className="error">{error || manual.error}</p>}
       </div>
       <div className="manual-actions">
-        {!editing && (
+        {!manual.sample && !editing && (
           <button
             className="link"
             aria-label={`Rename ${manual.title}`}
@@ -54,9 +59,11 @@ function ManualRow({ manual, onChanged, onDelete }: { manual: Manual; onChanged:
             Rename
           </button>
         )}
-        <button className="link" aria-label={`Delete ${manual.title}`} onClick={onDelete}>
-          Delete
-        </button>
+        {!manual.sample && (
+          <button className="link" aria-label={`Delete ${manual.title}`} onClick={onDelete}>
+            Delete
+          </button>
+        )}
         {ready && (
           <Link className="button" to={`/manuals/${manual.id}`} aria-label={`Open ${manual.title}`}>
             Open
@@ -68,7 +75,7 @@ function ManualRow({ manual, onChanged, onDelete }: { manual: Manual; onChanged:
 }
 
 export default function LibraryPage() {
-  const { setUser } = useSession();
+  const { user, setUser } = useSession();
   const [manuals, setManuals] = useState<Manual[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -91,6 +98,8 @@ export default function LibraryPage() {
     refresh();
   }, [refresh]);
 
+  const own = manuals?.filter((m) => !m.sample) ?? [];
+  const samples = manuals?.filter((m) => m.sample) ?? [];
   const working = manuals?.some((m) => m.status === "processing") ?? false;
   useEffect(() => {
     if (!working) return;
@@ -145,12 +154,9 @@ export default function LibraryPage() {
       >
         <div>
           <h2>{busy ? "Uploading…" : "Add a manual"}</h2>
-          <p className="muted">Drop a PDF here, up to 10 MB. Only you can see it.</p>
+          <p className="muted">Drop a PDF here, up to 10 MB. Only you can see it{user?.email ? "." : ", and it's deleted after a day."}</p>
         </div>
         <div className="actions">
-          <button className="button" disabled={busy} onClick={() => add(api.addSample)}>
-            Try the sample
-          </button>
           <button className="button primary" disabled={busy} onClick={() => picker.current?.click()}>
             Choose PDF
           </button>
@@ -174,20 +180,27 @@ export default function LibraryPage() {
       )}
 
       {manuals === null && !error && <p className="muted">Loading…</p>}
-      {manuals?.length === 0 && <p className="muted">No manuals yet. The sample is a washing machine manual you can try straight away.</p>}
-      <ul className="manuals" aria-live="polite">
-        {manuals?.map((m) => (
-          <ManualRow
-            key={m.id}
-            manual={m}
-            onChanged={(changed) => setManuals((list) => list?.map((x) => (x.id === changed.id ? changed : x)) ?? null)}
-            onDelete={() => {
-              setDeleting(m);
-              dialog.current?.showModal();
-            }}
-          />
-        ))}
-      </ul>
+      {[own, samples].map(
+        (group, i) =>
+          group.length > 0 && (
+            <section key={i} className="group" aria-label={i ? "Sample manuals" : "Your manuals"}>
+              {i === 1 && <h2>{own.length ? "Sample manuals" : "Or start with a sample"}</h2>}
+              <ul className="manuals" aria-live="polite">
+                {group.map((m) => (
+                  <ManualRow
+                    key={m.id}
+                    manual={m}
+                    onChanged={(changed) => setManuals((list) => list?.map((x) => (x.id === changed.id ? changed : x)) ?? null)}
+                    onDelete={() => {
+                      setDeleting(m);
+                      dialog.current?.showModal();
+                    }}
+                  />
+                ))}
+              </ul>
+            </section>
+          ),
+      )}
 
       <dialog ref={dialog} aria-labelledby="delete-manual">
         <h2 id="delete-manual">Delete this manual?</h2>

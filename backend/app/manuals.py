@@ -1,8 +1,9 @@
-"""Adding, preparing, listing and deleting manuals. Every query is limited to the owner's manuals."""
+"""Adding, preparing, listing and deleting manuals. People reach their own manuals, and can read the samples."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 import threading
@@ -11,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from app import config, db, pdf
 from app.errors import AppError, DuplicateManual, InvalidUpload, ManualNotFound, ManualNotReady, PageNotFound, StorageFull, TooManyManuals
@@ -19,7 +21,7 @@ from app.search.chunking import build_chunks
 
 logger = logging.getLogger(__name__)
 
-COLUMNS = "id, title, page_count, status, error, created_at"
+COLUMNS = "id, title, page_count, status, error, created_at, sample"
 NO_TEXT = "No readable text was found. This looks like a scanned manual, which isn't supported yet."
 
 # One at a time: preparing a manual keeps the CPU busy, and searches should stay fast meanwhile.
@@ -30,6 +32,7 @@ def start_worker() -> None:
     global _worker
     _worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="prepare-manual")
     _worker.submit(_warm_up)
+    sync_samples()
     with db.pool.connection() as conn:  # finish anything a restart interrupted
         for row in conn.execute("SELECT id FROM manuals WHERE status = 'processing' ORDER BY created_at"):
             _worker.submit(prepare, row["id"])
@@ -47,6 +50,25 @@ def _warm_up() -> None:
         logger.exception("search models failed to load")
 
 
+def sync_samples() -> None:
+    """Makes the shared samples in the database match samples.json. New ones are prepared like any other manual."""
+    with db.pool.connection() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(7230042)")  # two servers starting together must not race
+        keep = []
+        for order, sample in enumerate(json.loads(config.SAMPLES_FILE.read_text(encoding="utf-8"))):
+            data = (config.SAMPLES_FILE.parent / sample["file"]).read_bytes()
+            row = conn.execute(
+                "INSERT INTO manuals (title, sha256, page_count, sample) VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT (sha256) WHERE user_id IS NULL DO UPDATE SET title = excluded.title, sample = excluded.sample, "
+                "status = CASE manuals.status WHEN 'failed' THEN 'processing' ELSE manuals.status END RETURNING id",
+                (sample["title"], hashlib.sha256(data).digest(), pdf.inspect(data)[0],
+                 Jsonb({"order": order, "credit": sample["credit"], "source": sample["source"], "examples": sample["examples"]})),
+            ).fetchone()
+            conn.execute("INSERT INTO manual_files (manual_id, pdf) VALUES (%s, %s) ON CONFLICT DO NOTHING", (row["id"], data))
+            keep.append(row["id"])
+        conn.execute("DELETE FROM manuals WHERE user_id IS NULL AND id <> ALL(%s)", (keep,))
+
+
 def _title(filename: str, inside: str) -> str:
     stem = re.sub(r"\.pdf$", "", filename.replace("\\", "/").rsplit("/", 1)[-1], flags=re.I)
     from_name = pdf.clean(re.sub(r"[_\-]+", " ", stem))
@@ -54,7 +76,7 @@ def _title(filename: str, inside: str) -> str:
     return (inside if looks_real else from_name or "Untitled manual")[:200]
 
 
-def add(conn: psycopg.Connection, user_id: int, filename: str, data: bytes) -> dict:
+def add(conn: psycopg.Connection, user: dict, filename: str, data: bytes) -> dict:
     if not data.lstrip()[:5] == b"%PDF-":
         raise InvalidUpload("Please choose a PDF file.")
     pages, inside_title = pdf.inspect(data)
@@ -63,10 +85,12 @@ def add(conn: psycopg.Connection, user_id: int, filename: str, data: bytes) -> d
     if pages > config.MAX_PAGES:
         raise InvalidUpload(f"This manual has {pages} pages. The limit is {config.MAX_PAGES}.")
 
-    conn.execute("SELECT 1 FROM users WHERE id = %s FOR UPDATE", (user_id,))  # two uploads at once can't pass the limit
-    count = conn.execute("SELECT count(*) AS n FROM manuals WHERE user_id = %s", (user_id,)).fetchone()["n"]
-    if count >= config.MAX_MANUALS_PER_USER:
-        raise TooManyManuals(f"You can keep up to {config.MAX_MANUALS_PER_USER} manuals. Delete one to add another.")
+    conn.execute("SELECT 1 FROM users WHERE id = %s FOR UPDATE", (user["id"],))  # two uploads at once can't pass the limit
+    count = conn.execute("SELECT count(*) AS n FROM manuals WHERE user_id = %s", (user["id"],)).fetchone()["n"]
+    limit = config.MAX_MANUALS_PER_USER if user["email"] else config.MAX_MANUALS_PER_GUEST
+    if count >= limit:
+        raise TooManyManuals(f"You can keep up to {limit} manuals. Delete one to add another"
+                             + ("." if user["email"] else ", or create an account."))
     if config.MAX_DATABASE_MB:
         used = conn.execute("SELECT pg_database_size(current_database()) AS bytes").fetchone()["bytes"]
         if used + len(data) > config.MAX_DATABASE_MB * 1024 * 1024:
@@ -74,7 +98,7 @@ def add(conn: psycopg.Connection, user_id: int, filename: str, data: bytes) -> d
     try:
         manual = conn.execute(
             f"INSERT INTO manuals (user_id, title, sha256, page_count) VALUES (%s, %s, %s, %s) RETURNING {COLUMNS}",
-            (user_id, _title(filename, inside_title), hashlib.sha256(data).digest(), pages),
+            (user["id"], _title(filename, inside_title), hashlib.sha256(data).digest(), pages),
         ).fetchone()
     except psycopg.errors.UniqueViolation as e:
         raise DuplicateManual() from e
@@ -119,11 +143,14 @@ def _finish(manual_id: UUID, error: str) -> None:
 
 
 def list_all(conn: psycopg.Connection, user_id: int) -> list[dict]:
-    return conn.execute(f"SELECT {COLUMNS} FROM manuals WHERE user_id = %s ORDER BY created_at DESC, id", (user_id,)).fetchall()
+    """The user's own manuals, newest first, then the samples."""
+    return conn.execute(f"SELECT {COLUMNS} FROM manuals WHERE user_id = %s OR user_id IS NULL "
+                        "ORDER BY (sample->>'order')::int NULLS FIRST, created_at DESC, id", (user_id,)).fetchall()
 
 
 def get(conn: psycopg.Connection, user_id: int, manual_id: UUID, ready: bool = False) -> dict:
-    manual = conn.execute(f"SELECT {COLUMNS} FROM manuals WHERE id = %s AND user_id = %s", (manual_id, user_id)).fetchone()
+    """One of the user's own manuals, or a sample."""
+    manual = conn.execute(f"SELECT {COLUMNS} FROM manuals WHERE id = %s AND (user_id = %s OR user_id IS NULL)", (manual_id, user_id)).fetchone()
     if manual is None:
         raise ManualNotFound()
     if ready and manual["status"] != "ready":
@@ -132,8 +159,10 @@ def get(conn: psycopg.Connection, user_id: int, manual_id: UUID, ready: bool = F
 
 
 def rename(conn: psycopg.Connection, user_id: int, manual_id: UUID, title: str) -> dict:
-    get(conn, user_id, manual_id)
-    return conn.execute(f"UPDATE manuals SET title = %s WHERE id = %s RETURNING {COLUMNS}", (title, manual_id)).fetchone()
+    manual = conn.execute(f"UPDATE manuals SET title = %s WHERE id = %s AND user_id = %s RETURNING {COLUMNS}", (title, manual_id, user_id)).fetchone()
+    if manual is None:
+        raise ManualNotFound()
+    return manual
 
 
 def delete(conn: psycopg.Connection, user_id: int, manual_id: UUID) -> None:
@@ -150,7 +179,7 @@ _files_lock = threading.Lock()
 
 
 def read_file(conn: psycopg.Connection, manual_id: UUID) -> bytes:
-    """The PDF. Callers check first that the user owns the manual."""
+    """The PDF. Callers check first that the user may read the manual."""
     with _files_lock:
         if manual_id in _files:
             _files.move_to_end(manual_id)

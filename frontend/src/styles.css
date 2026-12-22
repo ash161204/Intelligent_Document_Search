@@ -279,7 +279,26 @@ mark {
   font-weight: 400;
 }
 
+.auth-form .try {
+  display: grid;
+  gap: 0.4rem;
+  margin-bottom: 1.8rem;
+  padding-bottom: 1.8rem;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+}
+
 /* Library */
+.group {
+  display: grid;
+  gap: 0.9rem;
+}
+.credit {
+  font-size: 0.88rem;
+}
+.credit a {
+  color: inherit;
+}
 .library {
   max-width: 58rem;
   margin: 0 auto;
@@ -371,6 +390,16 @@ mark {
 .ask div {
   display: flex;
   gap: 0.6rem;
+}
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.examples .button {
+  white-space: normal;
+  text-align: left;
 }
 .note {
   padding: 0.7rem 1rem;
