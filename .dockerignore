@@ -10,3 +10,4 @@
 backend/tests
 backend/evals
 docs
+**/*.passages.npz

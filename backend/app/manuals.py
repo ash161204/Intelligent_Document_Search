@@ -9,15 +9,17 @@ import re
 import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from uuid import UUID
 
+import numpy as np
 import psycopg
 from psycopg.types.json import Jsonb
 
 from app import config, db, pdf
 from app.errors import AppError, DuplicateManual, InvalidUpload, ManualNotFound, ManualNotReady, PageNotFound, StorageFull, TooManyManuals
 from app.search import models
-from app.search.chunking import build_chunks
+from app.search.chunking import Chunk, build_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -50,22 +52,47 @@ def _warm_up() -> None:
         logger.exception("search models failed to load")
 
 
+def _listed_samples() -> list[tuple[dict, Path]]:
+    listed = json.loads(config.SAMPLES_FILE.read_text(encoding="utf-8"))
+    return [(sample, config.SAMPLES_FILE.parent / sample["file"]) for sample in listed]
+
+
+def save_sample_passages() -> None:
+    """Reads the samples ahead of time. The image build does this, because a 512 MB server runs out of memory doing it at start."""
+    for _, path in _listed_samples():
+        chunks, vectors = _read(path.read_bytes())
+        np.savez(path.with_suffix(".passages.npz"), page=[c.page for c in chunks], heading=[c.heading for c in chunks],
+                 text=[c.text for c in chunks], vector=vectors)
+
+
+def _load_passages(path: Path) -> tuple[list[Chunk], np.ndarray]:
+    with np.load(path) as saved:
+        chunks = [Chunk(int(p), str(h), str(t)) for p, h, t in zip(saved["page"], saved["heading"], saved["text"])]
+        return chunks, saved["vector"]
+
+
 def sync_samples() -> None:
-    """Makes the shared samples in the database match samples.json. New ones are prepared like any other manual."""
+    """Makes the shared samples in the database match samples.json.
+
+    Uses the passages read ahead of time if there are any; otherwise a new sample is prepared like any other manual.
+    """
     with db.pool.connection() as conn:
         conn.execute("SELECT pg_advisory_xact_lock(7230042)")  # two servers starting together must not race
         keep = []
-        for order, sample in enumerate(json.loads(config.SAMPLES_FILE.read_text(encoding="utf-8"))):
-            data = (config.SAMPLES_FILE.parent / sample["file"]).read_bytes()
+        for order, (sample, path) in enumerate(_listed_samples()):
+            data = path.read_bytes()
             row = conn.execute(
                 "INSERT INTO manuals (title, sha256, page_count, sample) VALUES (%s, %s, %s, %s) "
                 "ON CONFLICT (sha256) WHERE user_id IS NULL DO UPDATE SET title = excluded.title, sample = excluded.sample, "
-                "status = CASE manuals.status WHEN 'failed' THEN 'processing' ELSE manuals.status END RETURNING id",
+                "status = CASE manuals.status WHEN 'failed' THEN 'processing' ELSE manuals.status END RETURNING id, status",
                 (sample["title"], hashlib.sha256(data).digest(), pdf.inspect(data)[0],
                  Jsonb({"order": order, "credit": sample["credit"], "source": sample["source"], "examples": sample["examples"]})),
             ).fetchone()
             conn.execute("INSERT INTO manual_files (manual_id, pdf) VALUES (%s, %s) ON CONFLICT DO NOTHING", (row["id"], data))
             keep.append(row["id"])
+            saved = path.with_suffix(".passages.npz")
+            if row["status"] == "processing" and saved.exists():
+                _store(conn, row["id"], *_load_passages(saved))
         conn.execute("DELETE FROM manuals WHERE user_id IS NULL AND id <> ALL(%s)", (keep,))
 
 
@@ -115,26 +142,35 @@ def prepare(manual_id: UUID) -> None:
             row = conn.execute("SELECT pdf FROM manual_files WHERE manual_id = %s", (manual_id,)).fetchone()
         if row is None:
             return  # deleted while waiting
-        chunks = build_chunks(pdf.read_pages(row["pdf"]))
+        chunks, vectors = _read(row["pdf"])
         if not chunks:
             _finish(manual_id, NO_TEXT)
             return
-        vectors = models.embed_passages([c.search_text for c in chunks])
         with db.pool.connection() as conn:
             if conn.execute("SELECT 1 FROM manuals WHERE id = %s FOR UPDATE", (manual_id,)).fetchone() is None:
                 return  # deleted while we worked
-            conn.execute("DELETE FROM chunks WHERE manual_id = %s", (manual_id,))
-            with conn.cursor() as cur:
-                cur.executemany(
-                    "INSERT INTO chunks (manual_id, position, page, heading, text, embedding) VALUES (%s, %s, %s, %s, %s, %s)",
-                    [(manual_id, i, c.page, c.heading, c.text, v) for i, (c, v) in enumerate(zip(chunks, vectors))],
-                )
-            conn.execute("UPDATE manuals SET status = 'ready', error = NULL WHERE id = %s", (manual_id,))
+            _store(conn, manual_id, chunks, vectors)
     except AppError as e:
         _finish(manual_id, e.message)
     except Exception:  # noqa: BLE001 - shown to the user as a failed manual, details in the log
         logger.exception("preparing manual %s failed", manual_id)
         _finish(manual_id, "Something went wrong while reading this manual. Delete it and try again.")
+
+
+def _read(data: bytes) -> tuple[list[Chunk], np.ndarray]:
+    """PDF -> passages and their vectors."""
+    chunks = build_chunks(pdf.read_pages(data))
+    return chunks, models.embed_passages([c.search_text for c in chunks]) if chunks else np.zeros((0, config.EMBEDDING_DIM), dtype=np.float32)
+
+
+def _store(conn: psycopg.Connection, manual_id: UUID, chunks: list[Chunk], vectors: np.ndarray) -> None:
+    conn.execute("DELETE FROM chunks WHERE manual_id = %s", (manual_id,))
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO chunks (manual_id, position, page, heading, text, embedding) VALUES (%s, %s, %s, %s, %s, %s)",
+            [(manual_id, i, c.page, c.heading, c.text, v) for i, (c, v) in enumerate(zip(chunks, vectors))],
+        )
+    conn.execute("UPDATE manuals SET status = 'ready', error = NULL WHERE id = %s", (manual_id,))
 
 
 def _finish(manual_id: UUID, error: str) -> None:

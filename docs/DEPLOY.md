@@ -35,7 +35,7 @@ Optional: `LANGSMITH_TRACING` = `true` and `LANGSMITH_API_KEY` record every agen
 python scripts/smoke.py https://YOUR-ADDRESS.up.railway.app
 ```
 
-This starts as a guest, waits for the sample manuals, searches one, and deletes the guest. The very first start takes a few minutes to read the samples; after that they are saved.
+This starts as a guest, waits for the sample manuals, searches one, and deletes the guest. It also uploads a 141-page manual, which takes a few minutes on a small server.
 
 Share `https://YOUR-ADDRESS.up.railway.app/demo`: it opens the site as a guest, with no sign-up. Every later push to `main` puts the new version online.
 

@@ -7,3 +7,4 @@ dist/
 .env
 .neon
 .docs/
+**/*.passages.npz

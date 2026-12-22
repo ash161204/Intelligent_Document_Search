@@ -42,7 +42,7 @@ def _unit(vectors: np.ndarray) -> np.ndarray:
     return vectors / np.maximum(np.linalg.norm(vectors, axis=-1, keepdims=True), 1e-12)
 
 
-def embed_passages(texts: list[str], batch_size: int = 16) -> np.ndarray:
+def embed_passages(texts: list[str], batch_size: int = 8) -> np.ndarray:
     if not texts:
         return np.zeros((0, config.EMBEDDING_DIM), dtype=np.float32)
     return _unit(np.array(list(embedder().embed(texts, batch_size=batch_size)), dtype=np.float32))

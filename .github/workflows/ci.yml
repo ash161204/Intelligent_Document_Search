@@ -41,6 +41,10 @@ jobs:
       - name: Use the site from outside
         shell: bash
         run: python3 scripts/smoke.py http://localhost:3000 2>&1 | tee smoke.log
+      - name: Memory used
+        if: always()
+        run: |
+          peak=$(docker compose exec -T app cat /sys/fs/cgroup/memory.peak) && echo "::notice title=memory peak::$((peak / 1048576)) MB of 512"
       - name: Show what went wrong
         if: failure()
         run: |

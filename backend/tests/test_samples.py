@@ -6,6 +6,7 @@ import psycopg
 import pytest
 
 from app import auth, config, db, manuals
+from app.search import models
 from app.agent import Plan
 from tests.conftest import SAMPLE, upload, wait_until_done
 from tests.test_guide import OK, reply, script, send  # noqa: F401 - script is a fixture
@@ -80,6 +81,18 @@ def test_samples_follow_the_folder(guest, samples, query_db):
     samples(washer=SAMPLE)
     assert [m["title"] for m in guest.get("/manuals").json()] == ["washer"]
     assert query_db("SELECT count(*) FROM manual_files") == [(1,)]
+
+
+def test_samples_read_ahead_of_time_are_ready_at_once(guest, samples, monkeypatch):
+    samples(washer=SAMPLE)
+    manuals.save_sample_passages()
+    with db.pool.connection() as conn:
+        conn.execute("DELETE FROM manuals")  # as on a new server
+    monkeypatch.setattr(models, "embed_passages", lambda *_, **__: pytest.fail("the server shouldn't have to read it"))
+    SYNC()
+    [manual] = guest.get("/manuals").json()
+    assert manual["status"] == "ready"
+    assert guest.post(f"/manuals/{manual['id']}/search", json={"query": "Water stays in the drum"}).json()["results"][0]["page"] == 7
 
 
 def test_every_listed_sample_exists_and_names_its_licence():
