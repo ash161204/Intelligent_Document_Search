@@ -1,63 +1,118 @@
-"""SQLite connection handling and schema."""
+"""Postgres connection pool and schema."""
 
 from __future__ import annotations
 
-import logging
-import sqlite3
 from collections.abc import Iterator
-from pathlib import Path
+
+import psycopg
+from pgvector.psycopg import register_vector
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 
 from app import config
-from app.errors import DatabaseUnavailable
 
-logger = logging.getLogger(__name__)
+SCHEMA = f"""
+CREATE EXTENSION IF NOT EXISTS vector;
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS documents (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    category    TEXT NOT NULL,
-    description TEXT NOT NULL,
-    content     TEXT NOT NULL,
-    created_at  TEXT NOT NULL,
-    updated_at  TEXT NOT NULL
+CREATE TABLE IF NOT EXISTS users (
+    id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    email         text NOT NULL,
+    password_hash text NOT NULL,
+    created_at    timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_documents_category ON documents (category);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email ON users (lower(email));
+
+-- Only a hash of the cookie is stored, so a leaked database can't be used to log in.
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash bytea PRIMARY KEY,
+    user_id    bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions (user_id);
+
+CREATE TABLE IF NOT EXISTS manuals (
+    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id    bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+    title      text NOT NULL,
+    sha256     bytea NOT NULL,
+    page_count integer NOT NULL CHECK (page_count > 0),
+    status     text NOT NULL DEFAULT 'processing' CHECK (status IN ('processing', 'ready', 'failed')),
+    error      text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (user_id, sha256)
+);
+
+-- The PDF is kept apart from `manuals` so listing manuals never reads the files.
+CREATE TABLE IF NOT EXISTS manual_files (
+    manual_id uuid PRIMARY KEY REFERENCES manuals ON DELETE CASCADE,
+    pdf       bytea NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS chunks (
+    manual_id uuid NOT NULL REFERENCES manuals ON DELETE CASCADE,
+    position  integer NOT NULL,
+    page      integer NOT NULL,
+    heading   text NOT NULL,
+    text      text NOT NULL,
+    embedding vector({config.EMBEDDING_DIM}) NOT NULL,
+    PRIMARY KEY (manual_id, position)
+);
+
+CREATE TABLE IF NOT EXISTS chats (
+    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    manual_id  uuid NOT NULL REFERENCES manuals ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_chats_manual ON chats (manual_id);
+
+CREATE TABLE IF NOT EXISTS messages (
+    chat_id  uuid NOT NULL REFERENCES chats ON DELETE CASCADE,
+    position integer NOT NULL,
+    body     jsonb NOT NULL,
+    PRIMARY KEY (chat_id, position)
+);
+
+-- Today's guided-help turns. No link to users: deleting an account must not reset the site-wide limit.
+CREATE TABLE IF NOT EXISTS ai_usage (
+    day     date NOT NULL,
+    user_id bigint NOT NULL,
+    turns   integer NOT NULL,
+    PRIMARY KEY (day, user_id)
+);
 """
 
-
-def connect() -> sqlite3.Connection:
-    path = config.db_path()
-    try:
-        if path != ":memory:":
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-        # FastAPI may run a dependency and its endpoint on different worker threads; each request
-        # still uses its own connection sequentially, so disabling the same-thread check is safe.
-        conn = sqlite3.connect(path, check_same_thread=False, timeout=10)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
-        return conn
-    except (sqlite3.Error, OSError) as e:
-        logger.error("cannot open database at %s: %s", path, e)
-        raise DatabaseUnavailable() from e
+pool: ConnectionPool | None = None
 
 
-def init_db() -> None:
-    conn = connect()
-    try:
-        conn.executescript(SCHEMA)
-        conn.commit()
-    except sqlite3.Error as e:
-        logger.error("schema creation failed: %s", e)
-        raise DatabaseUnavailable() from e
-    finally:
-        conn.close()
+def _configure(conn: psycopg.Connection) -> None:
+    register_vector(conn)
+    conn.commit()
 
 
-def get_conn() -> Iterator[sqlite3.Connection]:
-    """FastAPI dependency: one connection per request, always closed."""
-    conn = connect()
-    try:
+def open_pool() -> None:
+    global pool
+    if config.DATABASE_URL:
+        url = config.DATABASE_URL
+    else:
+        from app import devdb
+
+        url = devdb.url()
+    with psycopg.connect(url, connect_timeout=10) as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(7230041)")  # two servers starting together must not race
+        conn.execute(SCHEMA)
+    pool = ConnectionPool(url, min_size=1, max_size=8, timeout=10, open=False, configure=_configure,
+                          check=ConnectionPool.check_connection, kwargs={"row_factory": dict_row})
+    pool.open(wait=True)
+
+
+def close_pool() -> None:
+    global pool
+    if pool is not None:
+        pool.close()
+        pool = None
+
+
+def get_conn() -> Iterator[psycopg.Connection]:
+    """FastAPI dependency: one connection per request; commits on success, rolls back on any error."""
+    with pool.connection() as conn:
         yield conn
-    finally:
-        conn.close()

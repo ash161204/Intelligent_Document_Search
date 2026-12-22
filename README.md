@@ -1,86 +1,102 @@
-# Intelligent Document Search
+# TechFix
 
-Store company documents and find the right one by typing keywords or asking a question.
-Results are ranked (keyword + meaning), and each one explains **why** it matched. With an API key, the app also writes a short answer that cites the documents.
+**Upload a product manual, describe the problem, and get guided to a fix one step at a time, with the exact page shown.**
 
-## Start it
+Manuals are long, and people rarely know the manual's own words for their problem. TechFix searches one manual by keywords *and* meaning, suggests one step at a time, checks each step against the manual before showing it, and says so when the manual doesn't cover the question.
 
-You need **Docker Desktop**.
+![TechFix suggests one step and shows the manual page it comes from](docs/screenshot.png)
+
+On 3,925 test questions about 42 real manuals it had never been tuned on:
+
+| Correct page is | Earlier version of this project | TechFix |
+|---|---|---|
+| the first result | 65.8% | **80.5%** |
+| in the first 3 | 87.8% | **93.0%** |
+| in the first 5 | 92.4% | **95.7%** |
+
+How this was measured, and its limits: [backend/evals/README.md](backend/evals/README.md).
+
+## What it does
+
+- **Private library:** sign up, upload PDF manuals (25 MB, 400 pages), rename and delete them. Only the owner can open a manual.
+- **Search:** the five best pages, with the matching passage and how strong the match is. The page itself is shown alongside.
+- **Honest misses:** "This manual may not cover that" instead of a confident wrong page.
+- **Guided help** (with an API key): one safe step, "Did that help?", then the next step or "time for a technician". Every step links to its pages, and conversations are saved.
+- **Reads drawings:** for questions like "where is the filter?", a vision model looks at the page itself.
+- **Sample manual:** one click adds a manual for a made-up washing machine.
+
+Not supported yet: scanned PDFs without text.
+
+## Run it
+
+**With Docker**
 
 ```bash
-git clone https://github.com/ash161204/Intelligent_Document_Search.git
-cd Intelligent_Document_Search
-docker compose up --build
+docker compose up --build     # then open http://localhost:3000
 ```
 
-- App: **http://localhost:3000**
-- API docs (Swagger): **http://localhost:8000/docs**
+**Without Docker** (Python 3.12, Node 22 or newer). A real Postgres with pgvector is installed by pip, so there is nothing else to set up.
 
-The first build takes a few minutes (it downloads PyTorch and the embedding model). The 15 sample documents load automatically.
-
-### Without Docker (optional)
 ```bash
-# backend (Python 3.11+)
 cd backend
-python -m venv .venv && .venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
-pip install torch --index-url https://download.pytorch.org/whl/cpu
+python -m venv .venv
+.venv\Scripts\activate                 # macOS/Linux: source .venv/bin/activate
 pip install -r requirements-dev.txt
-uvicorn app.main:app --reload                            # http://localhost:8000
+uvicorn app.main:app                   # http://localhost:8000/docs
 
-# frontend (Node 18+), in a second terminal
-cd frontend
+cd frontend                            # in a second terminal
 npm install
-npm run dev                                              # http://localhost:5173
+npm run dev                            # http://localhost:5173
 ```
-Tests: `cd backend && pytest`. Ranking quality report: `cd backend && python -m scripts.evaluate`.
 
-## The API key (optional, for AI answers)
+The first start downloads two small search models. Tests: `pytest` in `backend/`. To put it online, see [docs/DEPLOY.md](docs/DEPLOY.md).
 
-Search works **without** a key. The key only adds two extras: query rewriting and AI answers with citations.
+**Guided help:** copy `.env.example` to `.env`, add a free [Groq](https://console.groq.com/keys) key, and restart. Without a key, TechFix is a search tool.
 
-1. Go to **https://openrouter.ai** and sign in (Google or GitHub login works).
-2. Open **https://openrouter.ai/keys** and click **Create Key**. Copy it (it starts with `sk-or-`).
-3. In the project folder, copy `.env.example` to a new file named **`.env`** and paste the key:
-   ```
-   OPENROUTER_API_KEY=sk-or-...
-   OPENROUTER_MODEL=openrouter/free
-   ```
-4. Restart: `docker compose up -d`. The page header shows **LLM on**.
+## How it works
 
-`.env` is ignored by git. Never put the key in `.env.example`.
-`openrouter/free` uses free models (rate-limited). For faster, steadier answers, set `OPENROUTER_MODEL` to any model listed on openrouter.ai.
+```
+Upload   PDF -> lines with their text size -> headings -> 80-word passages -> vectors -> Postgres
+Search   question -> keyword ranking (BM25)  --+
+                  -> meaning ranking (vectors) +-> combine -> re-rank the top 20 -> best 5 pages
 
-## What's inside
+Guide    message -> plan -> research -> look at pictures? -> write one step -> check -> show it
+                              ^                                                  |
+                              +------ not supported, or unsafe: try again (2x) --+
+```
 
-| Part | What it does |
+The guide is a [LangGraph](https://github.com/langchain-ai/langgraph) workflow ([backend/app/agent.py](backend/app/agent.py)):
+
+| Agent | Job |
 |---|---|
-| Storage | SQLite: create, read, update, delete documents (name, category, description, content, timestamps). Duplicate names rejected (409). |
-| Keyword ranking | BM25 with field weights (title > category > description > content). |
-| Meaning ranking | Sentence embeddings (all-MiniLM-L6-v2) over chunks of each document. |
-| Hybrid (default) | Both rankings merged with Reciprocal Rank Fusion. |
-| Questions | Question words are stripped, then hybrid search. Each result has a reason, the best sentence, and a strong/partial/weak label. |
-| No-result handling | Off-topic queries (e.g. "quantum physics") return a clear "no documents matched" message instead of random results. |
-| Optional AI | Query rewriting and grounded answers with [n] citations (OpenRouter). Cross-encoder re-ranking under *Advanced options*. |
+| Planner | turns "it stinks" into the words a manual uses, and picks the searches |
+| Researcher | runs the searches in this user's manual only |
+| Picture reader | describes the drawings on the best two pages, only when the question needs it |
+| Writer | proposes one step and names its sources |
+| Checker | plain code rejects missing sources, invented numbers, and cleaning steps without their "unplug it first" warning; then a different model checks the claims |
 
-Main API endpoints: `GET /documents/search?q=...`, `POST /query`, `GET/POST /documents`, `GET/PATCH/DELETE /documents/{id}`, `GET /health`.
+If the last try fails the check as well, the user is told that no answer could be confirmed. Simple lookups with a strong match skip the planner and the AI check, which saves two calls.
 
-## Assumptions and known limitations
+| Part | Used |
+|---|---|
+| Frontend | React, TypeScript, Vite |
+| Backend | FastAPI, Python |
+| Database | Postgres with pgvector |
+| Agents | LangGraph; gpt-oss-120b writes, gpt-oss-20b plans and checks, a Qwen vision model reads pictures (Groq) |
+| Search models (on the server, no GPU) | `bge-small-en-v1.5` for meaning, `ms-marco-MiniLM-L-6-v2` for re-ranking |
 
-- Documents are plain-text English, and the collection is small (search indexes are kept in memory and rebuilt after every change).
-- A document name must be unique (case-insensitive). Category is free text.
-- Relevance scores are relative to each query (BM25 and RRF scores aren't percentages). "No meaningful result" uses two rules: a keyword match must cover at least half the query words, and a meaning-only match needs similarity of at least 0.32.
-- Keyword search doesn't know synonyms ("PTO" vs "leave") or fix typos. Meaning-based search covers part of this.
-- SQLite supports one writer at a time, which is fine for this scope but not for heavy concurrent use.
-- Free OpenRouter models are rate-limited and can be slow. If the LLM doesn't respond, the search results are still returned.
-- No authentication or deployment setup (out of scope per the brief).
+Some choices, and why:
 
-## Add-ons with more time
+- **Passages know their section.** "Rinse it under warm water" is useless alone, so each passage keeps its heading. Headings are found by their larger print.
+- **Exact vector search.** A search covers one manual, a few hundred passages, so an approximate index would only lose accuracy.
+- **The benchmark runs the app's own code** (`app/search/pipeline.py`), so the numbers describe what users get.
+- **ONNX instead of PyTorch** keeps the server small.
 
-1. **File uploads:** upload PDF/Word files, extract the text automatically, keep the originals in object storage (S3/MinIO).
-2. **Search at scale:** move to PostgreSQL with full-text search and pgvector, so the index lives in the database instead of in memory.
-3. **Login and permissions:** users, roles, and documents visible only to the right teams.
-4. **Streaming answers:** show the AI answer word by word, and let users ask follow-up questions in a chat.
-5. **Better ranking:** synonyms ("PTO" = "leave"), typo tolerance ("databse"), learning from which results users click.
-6. **Search analytics:** dashboard of popular queries and queries that returned nothing (shows missing documentation).
-7. **Admin screen:** add, edit and delete documents from the UI (today this is done through the API / Swagger).
-8. **Caching and monitoring:** cache frequent queries, add metrics and alerts, run CI tests on every push.
+## Privacy and security
+
+- Search runs entirely on the server. Without an API key, nothing is sent to anyone.
+- With a key, the conversation and the passages that were found go to the AI provider, plus up to two page pictures when a question needs them. The whole file and the user's email are never sent.
+- LangSmith tracing is off by default. Turned on, it records conversations and passages at LangSmith.
+- Passwords are hashed with Argon2, and session cookies are HttpOnly and stored only as hashes. Repeated wrong passwords are blocked for 15 minutes.
+- Deleting a manual or an account removes the file, its text and its vectors immediately.
+- The settings for a public server (HTTPS cookies, storage and AI limits) are in [docs/DEPLOY.md](docs/DEPLOY.md).

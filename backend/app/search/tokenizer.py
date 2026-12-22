@@ -12,7 +12,8 @@ from nltk.stem import PorterStemmer
 
 from app import config
 
-_PUNCT = str.maketrans({c: " " for c in string.punctuation})
+# Apostrophes are removed, not replaced by a space: "won't" must not become "won" and "t".
+_PUNCT = str.maketrans({c: " " for c in string.punctuation + "\u2013\u2014\u2022\u201c\u201d\u2026"} | {"'": "", "\u2019": "", "\u2018": ""})
 _stemmer = PorterStemmer()
 
 # Extra words that carry no search meaning in natural-language questions.

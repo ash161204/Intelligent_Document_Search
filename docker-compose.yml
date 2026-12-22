@@ -1,27 +1,31 @@
+# The production image with a local database: docker compose up --build, then open http://localhost:3000
 services:
-  backend:
-    build: ./backend
+  db:
+    image: pgvector/pgvector:pg16
     environment:
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openrouter/free}
+      POSTGRES_USER: techfix
+      POSTGRES_PASSWORD: techfix # only reachable from the app container
+      POSTGRES_DB: techfix
     volumes:
-      - docsearch-data:/var/lib/docsearch
-    ports:
-      - "8000:8000"
+      - techfix-db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 30s
+      test: ["CMD-SHELL", "pg_isready -U techfix"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
-  frontend:
-    build: ./frontend
+  app:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://techfix:techfix@db:5432/techfix
     ports:
-      - "3000:80"
+      - "3000:8000"
     depends_on:
-      backend:
+      db:
         condition: service_healthy
 
 volumes:
-  docsearch-data:
+  techfix-db:
