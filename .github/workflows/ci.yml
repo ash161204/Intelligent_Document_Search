@@ -38,9 +38,17 @@ jobs:
       - run: docker compose up --build --detach
       - name: Wait for the site
         run: timeout 90 sh -c 'until curl -fs http://localhost:3000/api/health; do sleep 2; done'
-      - run: python3 scripts/smoke.py http://localhost:3000
-      - if: failure()
-        run: docker compose logs
+      - name: Use the site from outside
+        shell: bash
+        run: python3 scripts/smoke.py http://localhost:3000 2>&1 | tee smoke.log
+      - name: Show what went wrong
+        if: failure()
+        run: |
+          note() { echo "::error title=$1::$(sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; }
+          docker compose logs
+          docker inspect -f 'exit={{.State.ExitCode}} out-of-memory={{.State.OOMKilled}}' "$(docker compose ps -aq app)" | note "app container"
+          tail -n 8 smoke.log | note "check output"
+          docker compose logs --no-log-prefix --tail 30 app | note "app log"
 
   frontend:
     runs-on: ubuntu-latest
