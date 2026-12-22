@@ -100,7 +100,8 @@ def open_pool() -> None:
     with psycopg.connect(url, connect_timeout=10) as conn:
         conn.execute("SELECT pg_advisory_xact_lock(7230041)")  # two servers starting together must not race
         conn.execute(SCHEMA)
-    pool = ConnectionPool(url, min_size=1, max_size=8, timeout=10, open=False, configure=_configure,
+    # Idle connections are closed after a minute: an open one stops hosts such as Railway and Neon from going to sleep.
+    pool = ConnectionPool(url, min_size=0, max_size=8, max_idle=60, timeout=10, open=False, configure=_configure,
                           check=ConnectionPool.check_connection, kwargs={"row_factory": dict_row})
     pool.open(wait=True)
 

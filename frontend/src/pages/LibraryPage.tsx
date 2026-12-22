@@ -145,7 +145,7 @@ export default function LibraryPage() {
       >
         <div>
           <h2>{busy ? "Uploading…" : "Add a manual"}</h2>
-          <p className="muted">Drop a PDF here, up to 25 MB. Only you can see it.</p>
+          <p className="muted">Drop a PDF here, up to 10 MB. Only you can see it.</p>
         </div>
         <div className="actions">
           <button className="button" disabled={busy} onClick={() => add(api.addSample)}>

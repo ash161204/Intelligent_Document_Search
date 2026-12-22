@@ -25,12 +25,12 @@ DEV_DB_DIR = Path(os.getenv("DEV_DB_DIR", str(BASE_DIR / ".devdb")))
 SESSION_DAYS = 14
 COOKIE_NAME = "techfix_session"
 COOKIE_SECURE = _flag("COOKIE_SECURE", "false")  # set to true wherever the site is served over HTTPS
-BEHIND_PROXY = _flag("BEHIND_PROXY", "false")  # true on a host whose proxy adds the visitor's address to X-Forwarded-For
+CLIENT_IP_HEADER = os.getenv("CLIENT_IP_HEADER", "").strip()  # where the host's proxy puts the visitor's address, e.g. X-Real-IP on Railway
 LOGIN_ATTEMPTS = 8  # failed logins allowed per email and address ...
 LOGIN_WINDOW_SECONDS = 15 * 60  # ... in this long
 
 # Uploads
-MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "25"))
+MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "10"))
 MAX_PAGES = int(os.getenv("MAX_PAGES", "400"))
 MAX_MANUALS_PER_USER = int(os.getenv("MAX_MANUALS_PER_USER", "20"))
 MAX_DATABASE_MB = int(os.getenv("MAX_DATABASE_MB") or "0")  # stop accepting uploads above this size; 0 = no limit

@@ -144,7 +144,7 @@ def delete(conn: psycopg.Connection, user_id: int, manual_id: UUID) -> None:
         _files.pop(manual_id, None)
 
 
-# The last few PDFs, so turning pages doesn't fetch the whole file from the database each time.
+# The last two PDFs, so turning pages doesn't fetch the whole file from the database each time.
 _files: OrderedDict[UUID, bytes] = OrderedDict()
 _files_lock = threading.Lock()
 
@@ -160,7 +160,7 @@ def read_file(conn: psycopg.Connection, manual_id: UUID) -> bytes:
         raise ManualNotFound()
     with _files_lock:
         _files[manual_id] = row["pdf"]
-        while len(_files) > 4:
+        while len(_files) > 2:
             _files.popitem(last=False)
     return row["pdf"]
 

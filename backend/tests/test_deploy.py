@@ -35,7 +35,7 @@ def test_uploads_stop_before_the_database_is_full(anna, monkeypatch):
 
 
 def test_made_up_address_does_not_get_around_the_login_limit(anna, monkeypatch):
-    monkeypatch.setattr(config, "BEHIND_PROXY", True)
+    monkeypatch.setattr(config, "CLIENT_IP_HEADER", "X-Forwarded-For")
     codes = [anna.post("/auth/login", json={"email": "anna@example.com", "password": "wrong one"},
                        headers={"X-Forwarded-For": f"10.0.0.{i}, 203.0.113.9"}).status_code for i in range(config.LOGIN_ATTEMPTS + 1)]
     assert codes[-1] == 429

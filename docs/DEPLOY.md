@@ -1,52 +1,45 @@
 # Put TechFix online
 
-One container ([Dockerfile](../Dockerfile)) holds the website and the API, so any host that runs a Dockerfile with at least 1 GB of memory will do. These steps use Google Cloud Run for the app and Neon for the database. Both have a free allowance; Google also needs a payment card on the account.
+One container ([Dockerfile](../Dockerfile)) holds the website and the API, so any host that runs a Dockerfile with 512 MB of memory will do. These steps use Railway for the app and Neon for the database. Both have a free plan.
 
 ## 1. Database: Neon
 
-1. Create a project at [neon.com](https://neon.com). Choose the Singapore region.
+1. Create a project at [console.neon.tech](https://console.neon.tech). Choose the Singapore region.
 2. Click **Connect**, turn **Connection pooling** off, and copy the connection string (`postgresql://...`).
 
 TechFix creates its own tables the first time it starts.
 
-## 2. App: Google Cloud Run
+## 2. App: Railway
 
-In the [Cloud Run console](https://console.cloud.google.com/run), choose **Deploy container** → **Service** → **Continuously deploy from a repository**, and connect this GitHub repository. Use branch `main` and build type **Dockerfile** at `/Dockerfile`.
-
-| Setting | Value | Why |
-|---|---|---|
-| Region | `asia-southeast1` (Singapore) | next to the database |
-| Authentication | Allow public access | it's a website |
-| Billing | Instance-based | manuals are prepared after the upload request ends |
-| Minimum / maximum instances | 0 / 1 | sleeps when unused; login limits are counted per server |
-| Memory / CPU | 2 GiB / 1 | it needs about 520 MB before large manuals |
-| Request timeout | 300 seconds | |
-| Container port | 8080 (the default) | |
-
-Under **Variables**, add:
+1. At [railway.com/new](https://railway.com/new), choose **GitHub Repository** and pick this one. Railway finds the Dockerfile by itself. The first start fails until the variables below are there.
+2. Under **Variables**, add:
 
 | Name | Value |
 |---|---|
 | `DATABASE_URL` | the string from Neon |
-| `GROQ_API_KEY` | your Groq key |
+| `GROQ_API_KEY` | from [console.groq.com/keys](https://console.groq.com/keys) |
 | `COOKIE_SECURE` | `true` |
-| `BEHIND_PROXY` | `true` |
+| `CLIENT_IP_HEADER` | `X-Real-IP` |
 | `MAX_DATABASE_MB` | `800` (Neon's free limit is 1 GB) |
 | `MAX_MANUALS_PER_USER` | `5` |
 | `MODEL_THREADS` | `1` |
 
-Then add a budget alert under **Billing → Budgets & alerts**, so a surprise cost can't go unnoticed.
+3. Under **Settings**: choose the Singapore region if it's offered, set the healthcheck path to `/api/health`, and turn **Serverless** on, so the app sleeps when nobody uses it.
+4. Under **Settings → Networking**, click **Generate Domain**. That is the public address.
+
+Optional: `LANGSMITH_TRACING` = `true` and `LANGSMITH_API_KEY` record every agent step at [smith.langchain.com](https://smith.langchain.com). This sends conversations and manual passages to LangSmith, so leave it off when other people use the site.
 
 ## 3. Check it
 
 ```bash
-python scripts/smoke.py https://YOUR-ADDRESS.run.app
+python scripts/smoke.py https://YOUR-ADDRESS.up.railway.app
 ```
 
 This makes a temporary account, uploads the sample, searches it, and deletes the account. Every later push to `main` puts the new version online.
 
 ## Good to know
 
-- After a quiet period, the first visit is slower, because the server has to start.
+- After a quiet period, the first visit is slow or shows an error once, because the server has to start. Reload the page.
 - Groq's free limits are small. `AI_TURNS_TOTAL` (70 a day) and `AI_TURNS_PER_USER` (20 a day) share them out. When they run out, search still works.
+- If the app runs out of memory, move the same container to a host with 1 GB.
 - There is no "forgot password" and no email verification yet.

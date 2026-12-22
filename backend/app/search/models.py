@@ -12,6 +12,8 @@ import numpy as np
 from app import config
 
 _lock = threading.Lock()
+# Without its memory arena, ONNX gives memory back after each call: a little slower, but it fits a 512 MB server.
+_OPTIONS = {"cache_dir": config.MODEL_CACHE_DIR, "threads": config.MODEL_THREADS, "enable_cpu_mem_arena": False}
 _embedder = None
 _reranker = None
 
@@ -22,7 +24,7 @@ def embedder():
         if _embedder is None:
             from fastembed import TextEmbedding
 
-            _embedder = TextEmbedding(config.EMBEDDING_MODEL, cache_dir=config.MODEL_CACHE_DIR, threads=config.MODEL_THREADS)
+            _embedder = TextEmbedding(config.EMBEDDING_MODEL, **_OPTIONS)
     return _embedder
 
 
@@ -32,7 +34,7 @@ def reranker():
         if _reranker is None:
             from fastembed.rerank.cross_encoder import TextCrossEncoder
 
-            _reranker = TextCrossEncoder(config.RERANK_MODEL, cache_dir=config.MODEL_CACHE_DIR, threads=config.MODEL_THREADS)
+            _reranker = TextCrossEncoder(config.RERANK_MODEL, **_OPTIONS)
     return _reranker
 
 

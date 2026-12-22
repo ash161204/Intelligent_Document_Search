@@ -16,6 +16,8 @@ services:
 
   app:
     build: .
+    mem_limit: 512m # the same as a small free host, so a change that needs more is noticed here first
+    memswap_limit: 512m
     env_file:
       - path: .env
         required: false

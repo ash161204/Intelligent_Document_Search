@@ -18,7 +18,7 @@ How this was measured, and its limits: [backend/evals/README.md](backend/evals/R
 
 ## What it does
 
-- **Private library:** sign up, upload PDF manuals (25 MB, 400 pages), rename and delete them. Only the owner can open a manual.
+- **Private library:** sign up, upload PDF manuals (10 MB, 400 pages), rename and delete them. Only the owner can open a manual.
 - **Search:** the five best pages, with the matching passage and how strong the match is. The page itself is shown alongside.
 - **Honest misses:** "This manual may not cover that" instead of a confident wrong page.
 - **Guided help** (with an API key): one safe step, "Did that help?", then the next step or "time for a technician". Every step links to its pages, and conversations are saved.

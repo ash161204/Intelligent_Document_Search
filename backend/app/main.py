@@ -73,8 +73,8 @@ def _set_cookie(response: Response, token: str) -> None:
 
 
 def _address(request: Request) -> str:
-    """The visitor's address. The proxy adds it last; anything before that was sent by the visitor and can be made up."""
-    if config.BEHIND_PROXY and (chain := request.headers.get("x-forwarded-for")):
+    """The visitor's address. In a list, the proxy adds it last; anything before that was sent by the visitor and can be made up."""
+    if config.CLIENT_IP_HEADER and (chain := request.headers.get(config.CLIENT_IP_HEADER)):
         return chain.rsplit(",", 1)[-1].strip()
     return request.client.host if request.client else ""
 
